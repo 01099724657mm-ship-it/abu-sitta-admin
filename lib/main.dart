@@ -1,13 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const catalogUrl =
     'https://raw.githubusercontent.com/01099724657mm-ship-it/abu-sitta-data/main/app-data.json';
 const githubApi = 'https://api.github.com';
+const imagePickerChannel = MethodChannel('abu_sitta_admin/images');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -878,14 +879,8 @@ Widget _setting(
     );
 
 Future<void> _pickImage(TextEditingController controller) async {
-  final file = await ImagePicker().pickImage(
-    source: ImageSource.gallery,
-    imageQuality: 70,
-    maxWidth: 1200,
-  );
-  if (file == null) return;
-  final bytes = await file.readAsBytes();
-  controller.text = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+  final image = await imagePickerChannel.invokeMethod<String>('pickImage');
+  if (image != null && image.isNotEmpty) controller.text = image;
 }
 
 class SettingsPage extends StatelessWidget {
