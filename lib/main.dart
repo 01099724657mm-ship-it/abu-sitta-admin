@@ -2,37 +2,32 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const catalogUrl =
     'https://raw.githubusercontent.com/01099724657mm-ship-it/abu-sitta-data/main/app-data.json';
-const ordersUrl =
-    'https://raw.githubusercontent.com/01099724657mm-ship-it/abu-sitta-data/main/orders.json';
+const githubApi = 'https://api.github.com';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final prefs = await SharedPreferences.getInstance();
-  runApp(AdminApp(prefs));
+  runApp(AdminApp(await SharedPreferences.getInstance()));
 }
 
 class AdminApp extends StatelessWidget {
   final SharedPreferences prefs;
   const AdminApp(this.prefs, {super.key});
 
-  ThemeData theme() => ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFC49A58),
-          brightness: Brightness.light,
-        ),
-        fontFamily: 'Roboto',
-      );
-
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'أدمن أبو سته',
         debugShowCheckedModeBanner: false,
-        theme: theme(),
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xffb58b4a),
+          ),
+        ),
         home: Directionality(
           textDirection: TextDirection.rtl,
           child: LoginPage(prefs),
@@ -49,86 +44,64 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final pin = TextEditingController();
-  bool loading = false;
   String error = '';
 
-  Future<void> login() async {
-    setState(() => loading = true);
-    final saved = widget.prefs.getString('adminPin') ?? '2026';
-    if (pin.text.trim() == saved) {
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => Dashboard(widget.prefs)),
-      );
-    } else {
+  void login() {
+    final savedPin = widget.prefs.getString('adminPin') ?? '2026';
+    if (pin.text.trim() != savedPin) {
       setState(() => error = 'الرمز غير صحيح');
+      return;
     }
-    setState(() => loading = false);
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => Dashboard(widget.prefs)),
+    );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 390),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 88,
-                      height: 88,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primary,
-                        borderRadius: BorderRadius.circular(26),
-                      ),
-                      child: const Icon(Icons.storefront_rounded,
-                          color: Colors.white, size: 46),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircleAvatar(
+                    radius: 42,
+                    child: Icon(Icons.storefront, size: 44),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text('لوحة إدارة أبو سته',
+                      style:
+                          TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Text(
+                    widget.prefs.getString('adminPin') == null
+                        ? 'الرمز الأولي: 2026 — غيّره بعد الدخول'
+                        : 'أدخل رمز الإدارة',
+                  ),
+                  const SizedBox(height: 22),
+                  TextField(
+                    controller: pin,
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'رمز الإدارة',
+                      errorText: error.isEmpty ? null : error,
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.lock_outline),
                     ),
-                    const SizedBox(height: 18),
-                    const Text('لوحة إدارة أبو سته',
-                        style: TextStyle(
-                            fontSize: 24, fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 8),
-                    Text('الرمز الابتدائي: 2026',
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.outline)),
-                    const SizedBox(height: 24),
-                    TextField(
-                      controller: pin,
-                      obscureText: true,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'رمز الإدارة',
-                        border: OutlineInputBorder(),
-                        prefixIcon: Icon(Icons.lock_outline),
-                      ),
-                      onSubmitted: (_) => login(),
-                    ),
-                    if (error.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(error,
-                            style:
-                                const TextStyle(color: Colors.redAccent)),
-                      ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: loading ? null : login,
-                      style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52)),
-                      child: loading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : const Text('دخول'),
-                    ),
-                  ],
-                ),
+                    onSubmitted: (_) => login(),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: login,
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50)),
+                    child: const Text('دخول'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -144,338 +117,100 @@ class Dashboard extends StatefulWidget {
 }
 
 class _DashboardState extends State<Dashboard> {
-  int index = 0;
-  Map<String, dynamic>? data;
-  List<dynamic> orders = [];
+  int tab = 0;
   bool loading = true;
-  String status = '';
+  String message = '';
+  Map<String, dynamic>? catalog;
 
   @override
   void initState() {
     super.initState();
-    load();
+    loadCatalog();
   }
 
-  Future<void> load() async {
+  Future<void> loadCatalog() async {
     setState(() => loading = true);
     try {
-      final res = await http
+      final response = await http
           .get(Uri.parse('$catalogUrl?t=${DateTime.now().millisecondsSinceEpoch}'))
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        data = jsonDecode(utf8.decode(res.bodyBytes))
-            as Map<String, dynamic>;
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) {
+        throw Exception('HTTP ${response.statusCode}');
       }
-    } catch (_) {}
-    try {
-      final res = await http
-          .get(Uri.parse('$ordersUrl?t=${DateTime.now().millisecondsSinceEpoch}'))
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        final decoded = jsonDecode(utf8.decode(res.bodyBytes));
-        orders = decoded is List ? decoded : decoded['orders'] ?? [];
-      }
-    } catch (_) {}
-    if (mounted) setState(() => loading = false);
+      catalog = jsonDecode(utf8.decode(response.bodyBytes))
+          as Map<String, dynamic>;
+      message = '';
+    } catch (e) {
+      message = 'تعذر تحميل بيانات المتجر: $e';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
-  Future<void> saveCatalog(String sha) async {
+  Future<void> publish() async {
+    final data = catalog;
     if (data == null) return;
     final token = widget.prefs.getString('githubToken') ?? '';
+    final repo = widget.prefs.getString('githubRepo') ??
+        '01099724657mm-ship-it/abu-sitta-data';
     if (token.isEmpty) {
-      setStatus('أدخل توكن GitHub من الإعدادات أولاً');
-      setState(() => index = 3);
+      setState(() {
+        message = 'اربط GitHub من الإعدادات أولاً حتى تنشر التغييرات';
+        tab = 5;
+      });
       return;
     }
-    setState(() => loading = true);
+    setState(() {
+      loading = true;
+      message = '';
+    });
     try {
-      final repo = widget.prefs.getString('githubRepo') ??
-          '01099724657mm-ship-it/abu-sitta-data';
-      data!['version'] =
-          ((data!['version'] as num?)?.toInt() ?? 0) + 1;
-      data!['updatedAt'] = DateTime.now().toUtc().toIso8601String();
-      final content =
-          base64Encode(utf8.encode(const JsonEncoder.withIndent('  ')
-              .convert(data)));
-      var shaValue = sha;
-      if (shaValue.isEmpty) {
-        final get = await http.get(
-          Uri.parse('https://api.github.com/repos/$repo/contents/app-data.json'),
-          headers: {'Authorization': 'Bearer $token',
-            'Accept': 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28'},
-        );
-        if (get.statusCode == 200) {
-          shaValue = (jsonDecode(get.body) as Map<String, dynamic>)['sha'];
-        }
+      final headers = {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      };
+      final path = '$githubApi/repos/$repo/contents/app-data.json';
+      final current = await http.get(Uri.parse(path), headers: headers);
+      if (current.statusCode != 200) {
+        throw Exception('تعذر قراءة ملف المتجر (${current.statusCode})');
       }
-
-      class OverviewPage extends StatelessWidget {
-        final Map<String, dynamic>? data;
-        final List<dynamic> orders;
-        final bool loading;
-        final String status;
-        final VoidCallback onRefresh;
-        const OverviewPage(this.data, this.orders, this.loading, this.status,
-            this.onRefresh,
-            {super.key});
-
-        @override
-        Widget build(BuildContext context) {
-          final products = data?['products'] as List<dynamic>? ?? [];
-          final offers = data?['offers'] as List<dynamic>? ?? [];
-          final pending =
-              orders.where((o) => (o['status'] ?? '') != 'delivered').length;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (status.isNotEmpty)
-                Card(
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Text(status,
-                        style: const TextStyle(fontWeight: FontWeight.w800)),
-                  ),
-                ),
-              Row(
-                children: [
-                  Expanded(child: _stat(context, 'المنتجات', '$pending'.isEmpty ? '0' : '${products.length}', Icons.inventory_2)),
-                  const SizedBox(width: 10),
-                  Expanded(child: _stat(context, 'العروض', '${offers.length}', Icons.local_offer)),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: _stat(context, 'الطلبات', '${orders.length}', Icons.receipt_long)),
-                  const SizedBox(width: 10),
-                  Expanded(child: _stat(context, 'قيد التنفيذ', '$pending', Icons.delivery_dining)),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Card(
-                child: ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.storefront)),
-                  title: Text(data?['appName'] ?? 'أبو سته'),
-                  subtitle: Text(data?['location'] ??
-                      'الميدوب، خلف مستشفى الشاملة، أسيوط'),
-                  trailing: IconButton(
-                      onPressed: onRefresh, icon: const Icon(Icons.refresh)),
-                ),
-              ),
-            ],
-          );
-        }
-
-        Widget _stat(
-                BuildContext context, String label, String value, IconData icon) =>
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Icon(icon, color: Theme.of(context).colorScheme.primary),
-                    const SizedBox(height: 8),
-                    Text(value,
-                        style: const TextStyle(
-                            fontSize: 24, fontWeight: FontWeight.w900)),
-                    Text(label),
-                  ],
-                ),
-              ),
-            );
-      }
-
-      class ProductsPage extends StatelessWidget {
-        final Map<String, dynamic>? data;
-        final bool loading;
-        final Future<void> Function(String) onPublish;
-        final void Function(String) setStatus;
-        const ProductsPage(this.data, this.loading, this.onPublish, this.setStatus,
-            {super.key});
-
-        Future<void> editProduct(BuildContext context,
-            {Map<String, dynamic>? product, int? index}) async {
-          final name = TextEditingController(text: product?['name'] ?? '');
-          final desc = TextEditingController(text: product?['desc'] ?? '');
-          final category =
-              TextEditingController(text: product?['category'] ?? 'دواجن');
-          final unit = TextEditingController(text: product?['unit'] ?? 'كيلو');
-          final price =
-              TextEditingController(text: product?['price']?.toString() ?? '0');
-          final image = TextEditingController(text: product?['image'] ?? '');
-          var popular = product?['popular'] == true;
-          await showModalBottomSheet(
-            context: context,
-            isScrollControlled: true,
-            builder: (_) => Directionality(
-              textDirection: TextDirection.rtl,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                    16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-                child: StatefulBuilder(
-                  builder: (context, setSheetState) => SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(product == null ? 'إضافة منتج' : 'تعديل المنتج',
-                            style: const TextStyle(
-                                fontSize: 20, fontWeight: FontWeight.w900)),
-                        const SizedBox(height: 12),
-                        _field(name, 'اسم المنتج'),
-                        _field(desc, 'الوصف'),
-                        _field(category, 'القسم'),
-                        _field(unit, 'الوحدة'),
-                        _field(price, 'السعر', number: true),
-                        _field(image, 'رابط الصورة'),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('الأكثر طلباً'),
-                          value: popular,
-                          onChanged: (v) => setSheetState(() => popular = v),
-                        ),
-                        const SizedBox(height: 8),
-                        FilledButton(
-                          onPressed: () {
-                            if (name.text.trim().isEmpty) return;
-                            final list = data!['products'] as List<dynamic>;
-                            final item = <String, dynamic>{
-                              'id': product?['id'] ??
-                                  'p${DateTime.now().millisecondsSinceEpoch}',
-                              'name': name.text.trim(),
-                              'desc': desc.text.trim(),
-                              'category': category.text.trim(),
-                              'unit': unit.text.trim(),
-                              'price': int.tryParse(price.text.trim()) ?? 0,
-                              'image': image.text.trim(),
-                              'popular': popular,
-                              'available': true,
-                            };
-                            if (index == null) {
-                              list.add(item);
-                            } else {
-                              list[index!] = item;
-                            }
-                            Navigator.pop(context);
-                            onPublish('');
-                          },
-                          style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(52)),
-                          child: const Text('حفظ ونشر'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-
-        Widget _field(TextEditingController c, String label,
-                {bool number = false}) =>
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: TextField(
-                controller: c,
-                keyboardType: number ? TextInputType.number : null,
-                decoration: InputDecoration(
-                  labelText: label,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            );
-
-        @override
-        Widget build(BuildContext context) {
-          final list = data?['products'] as List<dynamic>? ?? [];
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                child: FilledButton.icon(
-                  onPressed: () => editProduct(context),
-                  icon: const Icon(Icons.add),
-                  label: const Text('إضافة منتج'),
-                  style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48)),
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: list.length,
-                  itemBuilder: (_, i) {
-                    final p = list[i] as Map<String, dynamic>;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                            child: Icon(Icons.set_meal_outlined)),
-                        title: Text(p['name'] ?? '',
-                            style: const TextStyle(fontWeight: FontWeight.w900)),
-                        subtitle: Text(
-                            '${p['category']} · ${p['unit']} · ${p['price']} ج.م'),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (v) {
-                            if (v == 'edit') {
-                              editProduct(context, product: p, index: i);
-                            }
-                            if (v == 'delete') {
-                              list.removeAt(i);
-                              onPublish('');
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'edit', child: Text('تعديل')),
-                            PopupMenuItem(value: 'delete', child: Text('حذف')),
-                          ],
-                        ),
-                        onTap: () => editProduct(context, product: p, index: i),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          );
-        }
-      }
-      final put = await http.put(
-        Uri.parse('https://api.github.com/repos/$repo/contents/app-data.json'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Accept': 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'Content-Type': 'application/json',
-        },
+      final sha = (jsonDecode(current.body) as Map<String, dynamic>)['sha'];
+      data['version'] = ((data['version'] as num?)?.toInt() ?? 0) + 1;
+      data['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+      final contents = base64Encode(utf8.encode(
+          const JsonEncoder.withIndent('  ').convert(data)));
+      final response = await http.put(
+        Uri.parse(path),
+        headers: {...headers, 'Content-Type': 'application/json'},
         body: jsonEncode({
-          'message': 'Update Abu Sitta catalog',
-          'content': content,
-          'sha': shaValue,
+          'message': 'Update Abu Sitta store from admin app',
+          'content': contents,
+          'sha': sha,
         }),
       );
-      if (put.statusCode == 200 || put.statusCode == 201) {
-        setStatus('تم النشر للتطبيق الرسمي');
-      } else {
-        setStatus('فشل النشر: ${put.statusCode} ${put.body}');
+      if (response.statusCode != 200 && response.statusCode != 201) {
+        throw Exception('فشل النشر (${response.statusCode}): ${response.body}');
       }
+      message = 'تم نشر التعديلات. ستظهر في التطبيق الرسمي بعد المزامنة.';
     } catch (e) {
-      setStatus('فشل النشر: $e');
+      message = 'لم يتم النشر: $e';
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
-    if (mounted) setState(() => loading = false);
   }
-
-  void setStatus(String s) => setState(() => status = s);
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      OverviewPage(data, orders, loading, status, () => load()),
-      ProductsPage(data, loading, saveCatalog, setStatus),
-      OrdersPage(orders, setStatus),
-      SettingsPage(widget.prefs, data, saveCatalog, setStatus),
+      OverviewPage(catalog, message, loadCatalog),
+      ProductsPage(catalog, publish),
+      OffersPage(catalog, publish),
+      NewsPage(catalog, publish),
+      DeliveryPage(catalog, publish),
+      SettingsPage(widget.prefs, catalog, publish, message, (text) {
+        setState(() => message = text);
+      }),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -483,34 +218,36 @@ class _DashboardState extends State<Dashboard> {
             style: TextStyle(fontWeight: FontWeight.w900)),
         actions: [
           IconButton(
-            tooltip: 'تحديث',
-            onPressed: loading ? null : load,
-            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'تحديث البيانات',
+            onPressed: loading ? null : loadCatalog,
+            icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : pages[index],
+          : pages[tab],
       bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => index = i),
+        selectedIndex: tab,
+        onDestinationSelected: (index) => setState(() => tab = index),
         destinations: const [
           NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard),
               label: 'الرئيسية'),
           NavigationDestination(
               icon: Icon(Icons.inventory_2_outlined),
-              selectedIcon: Icon(Icons.inventory_2),
               label: 'المنتجات'),
           NavigationDestination(
-              icon: Icon(Icons.delivery_dining_outlined),
-              selectedIcon: Icon(Icons.delivery_dining),
-              label: 'الطلبات'),
+              icon: Icon(Icons.local_offer_outlined),
+              label: 'العروض'),
           NavigationDestination(
-              icon: Icon(Icons.tune_rounded),
-              selectedIcon: Icon(Icons.tune),
+              icon: Icon(Icons.notifications_outlined),
+              label: 'الإشعارات'),
+          NavigationDestination(
+              icon: Icon(Icons.delivery_dining_outlined),
+              label: 'التوصيل'),
+          NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
               label: 'الإعدادات'),
         ],
       ),
@@ -520,83 +257,65 @@ class _DashboardState extends State<Dashboard> {
 
 class OverviewPage extends StatelessWidget {
   final Map<String, dynamic>? data;
-  final List<dynamic> orders;
-  final bool loading;
-  final String status;
-  final VoidCallback onRefresh;
-  const OverviewPage(this.data, this.orders, this.loading, this.status,
-      this.onRefresh,
-      {super.key});
+  final String message;
+  final VoidCallback refresh;
+  const OverviewPage(this.data, this.message, this.refresh, {super.key});
 
   @override
   Widget build(BuildContext context) {
     final products = data?['products'] as List<dynamic>? ?? [];
     final offers = data?['offers'] as List<dynamic>? ?? [];
-    final pending =
-        orders.where((o) => o is Map && o['status'] != 'delivered').length;
+    final slots = data?['deliverySlots'] as List<dynamic>? ?? [];
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (status.isNotEmpty)
+        if (message.isNotEmpty)
           Card(
             color: Theme.of(context).colorScheme.secondaryContainer,
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Text(status,
-                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              child: Text(message),
             ),
           ),
         Row(
           children: [
-            Expanded(
-                child: _stat(context, 'المنتجات', '${products.length}',
-                    Icons.inventory_2)),
-            const SizedBox(width: 10),
-            Expanded(
-                child: _stat(context, 'العروض', '${offers.length}',
-                    Icons.local_offer)),
+            Expanded(child: _stat(context, 'المنتجات', products.length)),
+            Expanded(child: _stat(context, 'العروض', offers.length)),
+            Expanded(child: _stat(context, 'مواعيد التوصيل', slots.length)),
           ],
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-                child: _stat(context, 'الطلبات', '${orders.length}',
-                    Icons.receipt_long)),
-            const SizedBox(width: 10),
-            Expanded(
-                child: _stat(context, 'قيد التنفيذ', '$pending',
-                    Icons.delivery_dining)),
-          ],
-        ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Card(
           child: ListTile(
             leading: const CircleAvatar(child: Icon(Icons.storefront)),
-            title: Text(data?['appName'] ?? 'أبو سته'),
-            subtitle: Text(data?['location'] ??
-                'الميدوب، خلف مستشفى الشاملة، أسيوط'),
+            title: Text(data?['appName']?.toString() ?? 'أبو سته'),
+            subtitle: Text(data?['location']?.toString() ?? 'العنوان غير متاح'),
             trailing: IconButton(
-                onPressed: onRefresh, icon: const Icon(Icons.refresh)),
+                onPressed: refresh, icon: const Icon(Icons.refresh)),
+          ),
+        ),
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'الطلبات وإدارة حالة المندوب تحتاج ربط خدمة استقبال طلبات آمنة. التطبيق الرسمي حالياً يحفظ الطلبات على جهاز العميل فقط.',
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _stat(
-          BuildContext context, String label, String value, IconData icon) =>
-      Card(
+  Widget _stat(BuildContext context, String label, int value) => Card(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
           child: Column(
             children: [
-              Icon(icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 8),
-              Text(value,
+              Text('$value',
                   style: const TextStyle(
-                      fontSize: 24, fontWeight: FontWeight.w900)),
-              Text(label),
+                      fontSize: 23, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 5),
+              Text(label, textAlign: TextAlign.center),
             ],
           ),
         ),
@@ -604,37 +323,36 @@ class OverviewPage extends StatelessWidget {
 }
 
 class ProductsPage extends StatelessWidget {
-  final Map<String, dynamic>? data;
-  final bool loading;
-  final Future<void> Function(String) onPublish;
-  final void Function(String) setStatus;
-  const ProductsPage(this.data, this.loading, this.onPublish, this.setStatus,
-      {super.key});
+  final Map<String, dynamic>? catalog;
+  final Future<void> Function() publish;
+  const ProductsPage(this.catalog, this.publish, {super.key});
 
-  Future<void> editProduct(BuildContext context,
+  Future<void> edit(BuildContext context,
       {Map<String, dynamic>? product, int? index}) async {
-    final name = TextEditingController(text: product?['name'] ?? '');
-    final desc = TextEditingController(text: product?['desc'] ?? '');
-    final category = TextEditingController(text: product?['category'] ?? 'دواجن');
-    final unit = TextEditingController(text: product?['unit'] ?? 'كيلو');
+    final name = TextEditingController(text: product?['name']?.toString());
+    final desc = TextEditingController(text: product?['desc']?.toString());
+    final category =
+        TextEditingController(text: product?['category']?.toString() ?? 'دواجن');
+    final unit =
+        TextEditingController(text: product?['unit']?.toString() ?? 'كيلو');
     final price =
         TextEditingController(text: product?['price']?.toString() ?? '0');
-    final image = TextEditingController(text: product?['image'] ?? '');
+    final image = TextEditingController(text: product?['image']?.toString());
     var popular = product?['popular'] == true;
-    await showModalBottomSheet(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => Directionality(
+      builder: (sheetContext) => Directionality(
         textDirection: TextDirection.rtl,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+          padding: EdgeInsets.fromLTRB(16, 16, 16,
+              MediaQuery.of(sheetContext).viewInsets.bottom + 16),
           child: StatefulBuilder(
-            builder: (sheetContext, setSheetState) => SingleChildScrollView(
+            builder: (context, update) => SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(product == null ? 'إضافة منتج' : 'تعديل المنتج',
+                  Text(product == null ? 'إضافة منتج' : 'تعديل منتج',
                       style: const TextStyle(
                           fontSize: 20, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 12),
@@ -643,19 +361,25 @@ class ProductsPage extends StatelessWidget {
                   _field(category, 'القسم'),
                   _field(unit, 'الوحدة'),
                   _field(price, 'السعر', number: true),
-                  _field(image, 'رابط الصورة'),
+                  _field(image, 'رابط الصورة (https://...)'),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await _pickImage(image);
+                    },
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('اختيار صورة من الهاتف'),
+                  ),
                   SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
                     title: const Text('الأكثر طلباً'),
                     value: popular,
-                    onChanged: (v) => setSheetState(() => popular = v),
+                    onChanged: (v) => update(() => popular = v),
                   ),
                   FilledButton(
-                    onPressed: () {
+                    onPressed: () async {
                       if (name.text.trim().isEmpty) return;
-                      final list =
-                          data!['products'] as List<dynamic>;
-                      final item = <String, dynamic>{
+                      final items =
+                          catalog!['products'] as List<dynamic>;
+                      final updated = <String, dynamic>{
                         'id': product?['id'] ??
                             'p${DateTime.now().millisecondsSinceEpoch}',
                         'name': name.text.trim(),
@@ -668,15 +392,15 @@ class ProductsPage extends StatelessWidget {
                         'available': true,
                       };
                       if (index == null) {
-                        list.add(item);
+                        items.add(updated);
                       } else {
-                        list[index!] = item;
+                        items[index] = updated;
                       }
                       Navigator.pop(sheetContext);
-                      onPublish('');
+                      await publish();
                     },
                     style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52)),
+                        minimumSize: const Size.fromHeight(48)),
                     child: const Text('حفظ ونشر'),
                   ),
                 ],
@@ -688,28 +412,27 @@ class ProductsPage extends StatelessWidget {
     );
   }
 
-  Widget _field(TextEditingController c, String label, {bool number = false}) =>
+  Widget _field(TextEditingController controller, String label,
+          {bool number = false}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: TextField(
-          controller: c,
+          controller: controller,
           keyboardType: number ? TextInputType.number : null,
           decoration: InputDecoration(
-            labelText: label,
-            border: const OutlineInputBorder(),
-          ),
+              labelText: label, border: const OutlineInputBorder()),
         ),
       );
 
   @override
   Widget build(BuildContext context) {
-    final list = data?['products'] as List<dynamic>? ?? [];
+    final items = catalog?['products'] as List<dynamic>? ?? [];
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          padding: const EdgeInsets.all(12),
           child: FilledButton.icon(
-            onPressed: () => editProduct(context),
+            onPressed: () => edit(context),
             icon: const Icon(Icons.add),
             label: const Text('إضافة منتج'),
             style: FilledButton.styleFrom(
@@ -718,35 +441,28 @@ class ProductsPage extends StatelessWidget {
         ),
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            itemBuilder: (_, i) {
-              final p = list[i] as Map<String, dynamic>;
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index] as Map<String, dynamic>;
               return Card(
-                margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
                   leading: const CircleAvatar(
                       child: Icon(Icons.set_meal_outlined)),
-                  title: Text(p['name'] ?? '',
-                      style: const TextStyle(fontWeight: FontWeight.w900)),
+                  title: Text(item['name']?.toString() ?? ''),
                   subtitle: Text(
-                      '${p['category']} · ${p['unit']} · ${p['price']} ج.م'),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (v) {
-                      if (v == 'edit') {
-                        editProduct(context, product: p, index: i);
-                      }
-                      if (v == 'delete') {
-                        list.removeAt(i);
-                        onPublish('');
-                      }
+                      '${item['category'] ?? ''} · ${item['unit'] ?? ''} · ${item['price'] ?? 0} ج.م'),
+                  onTap: () => edit(context, product: item, index: index),
+                  trailing: IconButton(
+                    tooltip: 'حذف',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      final confirmed = await _confirmDelete(context);
+                      if (!confirmed) return;
+                      items.removeAt(index);
+                      await publish();
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('تعديل')),
-                      PopupMenuItem(value: 'delete', child: Text('حذف')),
-                    ],
                   ),
-                  onTap: () => editProduct(context, product: p, index: i),
                 ),
               );
             },
@@ -757,51 +473,363 @@ class ProductsPage extends StatelessWidget {
   }
 }
 
-class OrdersPage extends StatelessWidget {
-  final List<dynamic> orders;
-  final void Function(String) setStatus;
-  const OrdersPage(this.orders, this.setStatus, {super.key});
+class OffersPage extends StatelessWidget {
+  final Map<String, dynamic>? catalog;
+  final Future<void> Function() publish;
+  const OffersPage(this.catalog, this.publish, {super.key});
+
+  Future<void> edit(BuildContext context,
+      {Map<String, dynamic>? offer, int? index}) async {
+    final name = TextEditingController(text: offer?['name']?.toString());
+    final desc = TextEditingController(text: offer?['desc']?.toString());
+    final code = TextEditingController(text: offer?['code']?.toString());
+    final price = TextEditingController(text: offer?['price']?.toString() ?? '0');
+    final oldPrice =
+        TextEditingController(text: offer?['oldPrice']?.toString() ?? '0');
+    final image = TextEditingController(text: offer?['image']?.toString());
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(offer == null ? 'إضافة عرض' : 'تعديل العرض'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _field(name, 'اسم العرض'),
+                _field(desc, 'الوصف'),
+                _field(code, 'كود العرض'),
+                _field(price, 'السعر الحالي', number: true),
+                _field(oldPrice, 'السعر قبل الخصم', number: true),
+                _field(image, 'رابط الصورة'),
+                OutlinedButton.icon(
+                  onPressed: () async => _pickImage(image),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('اختيار صورة من الهاتف'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (name.text.trim().isEmpty) return;
+                final list = catalog!['offers'] as List<dynamic>;
+                final value = <String, dynamic>{
+                  'id': offer?['id'] ??
+                      'offer${DateTime.now().millisecondsSinceEpoch}',
+                  'name': name.text.trim(),
+                  'desc': desc.text.trim(),
+                  'code': code.text.trim(),
+                  'price': int.tryParse(price.text.trim()) ?? 0,
+                  'oldPrice': int.tryParse(oldPrice.text.trim()) ?? 0,
+                  'image': image.text.trim(),
+                };
+                if (index == null) {
+                  list.add(value);
+                } else {
+                  list[index] = value;
+                }
+                Navigator.pop(dialogContext);
+                await publish();
+              },
+              child: const Text('حفظ ونشر'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _field(TextEditingController c, String label, {bool number = false}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          controller: c,
+          keyboardType: number ? TextInputType.number : null,
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    if (orders.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'لا توجد طلبات منسقة بعد.\nسيتم جلب الطلبات عند تفعيل مزامنة الدليفري.',
-            textAlign: TextAlign.center,
+    final items = catalog?['offers'] as List<dynamic>? ?? [];
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: FilledButton.icon(
+            onPressed: () => edit(context),
+            icon: const Icon(Icons.add),
+            label: const Text('إضافة عرض'),
+            style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48)),
           ),
         ),
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: orders.length,
-      itemBuilder: (_, i) {
-        final o = orders[i] as Map<String, dynamic>;
-        final status = (o['status'] ?? 'جديد').toString();
-        return Card(
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: status == 'delivered'
-                  ? Colors.green
-                  : Theme.of(context).colorScheme.primaryContainer,
-              child: const Icon(Icons.delivery_dining),
+        Expanded(
+          child: ListView.builder(
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index] as Map<String, dynamic>;
+              return Card(
+                margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                      child: Icon(Icons.local_offer_outlined)),
+                  title: Text(item['name']?.toString() ?? ''),
+                  subtitle: Text(
+                      '${item['price'] ?? 0} ج.م · كود ${item['code'] ?? ''}'),
+                  onTap: () => edit(context, offer: item, index: index),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      if (!await _confirmDelete(context)) return;
+                      items.removeAt(index);
+                      await publish();
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class NewsPage extends StatelessWidget {
+  final Map<String, dynamic>? catalog;
+  final Future<void> Function() publish;
+  const NewsPage(this.catalog, this.publish, {super.key});
+
+  Future<void> edit(BuildContext context,
+      {Map<String, dynamic>? announcement, int? index}) async {
+    final title =
+        TextEditingController(text: announcement?['title']?.toString() ?? '');
+    final body =
+        TextEditingController(text: announcement?['body']?.toString() ?? '');
+    final url = TextEditingController(
+        text: announcement?['postUrl']?.toString() ??
+            catalog?['facebookUrl']?.toString() ??
+            '');
+    final image =
+        TextEditingController(text: announcement?['image']?.toString() ?? '');
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(announcement == null
+              ? 'إضافة إشعار / منشور'
+              : 'تعديل الإشعار'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _field(title, 'العنوان'),
+                _field(body, 'النص والوصف'),
+                _field(url, 'رابط المنشور / الفيديو'),
+                _field(image, 'رابط صورة الإشعار (اختياري)'),
+              ],
             ),
-            title: Text('طلب ${o['id'] ?? ''}'),
-            subtitle: Text(
-                '${o['customerName'] ?? ''} · ${o['phone'] ?? ''}\n${o['address'] ?? ''}\n${o['total'] ?? 0} ج.م'),
-            isThreeLine: true,
-            trailing: PopupMenuButton<String>(
-              onSelected: (v) => setStatus('تم تحديث حالة الطلب إلى: $v'),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'قيد التحضير',
-                    child: Text('قيد التحضير')),
-                PopupMenuItem(value: 'مع المندوب',
-                    child: Text('مع المندوب')),
-                PopupMenuItem(value: 'تم التوصيل',
-                    child: Text('تم التوصيل')),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (title.text.trim().isEmpty) return;
+                final list = (catalog!['announcements'] ??= <dynamic>[])
+                    as List<dynamic>;
+                final value = <String, dynamic>{
+                  'id': announcement?['id'] ??
+                      'announcement-${DateTime.now().millisecondsSinceEpoch}',
+                  'title': title.text.trim(),
+                  'body': body.text.trim(),
+                  'createdAt': DateTime.now().toIso8601String(),
+                  'postUrl': url.text.trim().isEmpty
+                      ? catalog!['facebookUrl']
+                      : url.text.trim(),
+                  'image': image.text.trim(),
+                };
+                if (index == null) {
+                  list.insert(0, value);
+                } else {
+                  list[index] = value;
+                }
+                Navigator.pop(dialogContext);
+                await publish();
+              },
+              child: const Text('حفظ ونشر'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _field(TextEditingController c, String label) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          controller: c,
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final items =
+        catalog?['announcements'] as List<dynamic>? ?? <dynamic>[];
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: FilledButton.icon(
+            onPressed: () => edit(context),
+            icon: const Icon(Icons.add),
+            label: const Text('إضافة إشعار أو منشور'),
+            style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48)),
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index] as Map<String, dynamic>;
+              return Card(
+                margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                      child: Icon(Icons.notifications_active_outlined)),
+                  title: Text(item['title']?.toString() ?? ''),
+                  subtitle: Text(item['body']?.toString() ?? ''),
+                  onTap: () => edit(context, announcement: item, index: index),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      if (!await _confirmDelete(context)) return;
+                      items.removeAt(index);
+                      await publish();
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class DeliveryPage extends StatelessWidget {
+  final Map<String, dynamic>? catalog;
+  final Future<void> Function() publish;
+  const DeliveryPage(this.catalog, this.publish, {super.key});
+
+  Future<void> editText(BuildContext context, String key, String title,
+      {bool numeric = false}) async {
+    final controller = TextEditingController(
+        text: catalog?[key]?.toString() ?? '');
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: controller,
+            keyboardType: numeric ? TextInputType.number : TextInputType.text,
+            decoration: InputDecoration(labelText: title),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                catalog![key] = numeric
+                    ? int.tryParse(controller.text.trim()) ?? 0
+                    : controller.text.trim();
+                Navigator.pop(dialogContext);
+                await publish();
+              },
+              child: const Text('حفظ ونشر'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> editSlots(BuildContext context) async {
+    final slots =
+        (catalog?['deliverySlots'] as List<dynamic>? ?? []).cast<String>();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final newSlot = TextEditingController();
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: StatefulBuilder(
+            builder: (context, update) => AlertDialog(
+              title: const Text('مواعيد وصول المندوب'),
+              content: SizedBox(
+                width: 400,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ...List.generate(
+                      slots.length,
+                      (i) => ListTile(
+                        dense: true,
+                        title: Text(slots[i]),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => update(() => slots.removeAt(i)),
+                        ),
+                      ),
+                    ),
+                    TextField(
+                      controller: newSlot,
+                      decoration: const InputDecoration(
+                        labelText: 'موعد جديد',
+                        hintText: 'مثال: غداً ٤ إلى ٦ مساءً',
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        if (newSlot.text.trim().isEmpty) return;
+                        update(() {
+                          slots.add(newSlot.text.trim());
+                          newSlot.clear();
+                        });
+                      },
+                      icon: const Icon(Icons.add),
+                      label: const Text('إضافة الموعد'),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('إلغاء')),
+                FilledButton(
+                  onPressed: () async {
+                    catalog!['deliverySlots'] = slots;
+                    Navigator.pop(dialogContext);
+                    await publish();
+                  },
+                  child: const Text('حفظ ونشر'),
+                ),
               ],
             ),
           ),
@@ -809,187 +837,296 @@ class OrdersPage extends StatelessWidget {
       },
     );
   }
-}
-
-class SettingsPage extends StatelessWidget {
-  final SharedPreferences prefs;
-  final Map<String, dynamic>? data;
-  final Future<void> Function(String) onPublish;
-  final void Function(String) setStatus;
-  const SettingsPage(this.prefs, this.data, this.onPublish, this.setStatus,
-      {super.key});
-
-  Future<void> editField(BuildContext context, String key, String label,
-      {bool number = false}) async {
-    final c =
-        TextEditingController(text: data?[key]?.toString() ?? '');
-    await showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(label),
-        content: TextField(
-          controller: c,
-          keyboardType: number ? TextInputType.number : null,
-          maxLines: number ? 1 : 3,
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء')),
-          FilledButton(
-            onPressed: () {
-              data![key] = number
-                  ? int.tryParse(c.text.trim()) ?? 0
-                  : c.text.trim();
-              Navigator.pop(context);
-              onPublish('');
-            },
-            child: const Text('حفظ ونشر'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> editPin(BuildContext context) async {
-    final c = TextEditingController();
-    await showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('تغيير رمز الأدمن'),
-        content: TextField(
-            controller: c,
-            obscureText: true,
-            keyboardType: TextInputType.number),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء')),
-          FilledButton(
-            onPressed: () async {
-              if (c.text.trim().length >= 4) {
-                await prefs.setString('adminPin', c.text.trim());
-                if (context.mounted) Navigator.pop(context);
-                setStatus('تم تغيير رمز الأدمن');
-              }
-            },
-            child: const Text('حفظ'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> editGitHub(BuildContext context) async {
-    final repo = TextEditingController(
-        text: prefs.getString('githubRepo') ??
-            '01099724657mm-ship-it/abu-sitta-data');
-    final token =
-        TextEditingController(text: prefs.getString('githubToken') ?? '');
-    await showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('ربط GitHub للنشر'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                  controller: repo,
-                  decoration:
-                      const InputDecoration(labelText: 'المستودع owner/repo')),
-              const SizedBox(height: 12),
-              TextField(
-                controller: token,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'GitHub Token',
-                  hintText: 'يُحفظ على الهاتف فقط',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء')),
-          FilledButton(
-            onPressed: () async {
-              await prefs.setString('githubRepo', repo.text.trim());
-              await prefs.setString('githubToken', token.text.trim());
-              if (context.mounted) Navigator.pop(context);
-              setStatus('تم حفظ إعدادات GitHub');
-            },
-            child: const Text('حفظ'),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         children: [
           Card(
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.phone),
-                  title: const Text('رقم المحل'),
-                  subtitle: Text(data?['phone'] ?? ''),
-                  trailing: const Icon(Icons.edit),
-                  onTap: () => editField(context, 'phone', 'رقم المحل'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.location_on_outlined),
-                  title: const Text('العنوان'),
-                  subtitle: Text(data?['location'] ?? ''),
-                  trailing: const Icon(Icons.edit),
-                  onTap: () =>
-                      editField(context, 'location', 'عنوان المحل'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.delivery_dining),
-                  title: const Text('سعر التوصيل'),
-                  subtitle: Text('${data?['deliveryFee'] ?? 0} ج.م'),
-                  trailing: const Icon(Icons.edit),
-                  onTap: () => editField(
-                      context, 'deliveryFee', 'سعر التوصيل',
-                      number: true),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.facebook),
-                  title: const Text('رابط صفحة فيسبوك'),
-                  subtitle: Text(data?['facebookUrl'] ?? ''),
-                  trailing: const Icon(Icons.edit),
-                  onTap: () =>
-                      editField(context, 'facebookUrl', 'رابط فيسبوك'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.key),
-                  title: const Text('ربط GitHub للنشر'),
-                  subtitle: const Text('مفتاح التوكن يُحفظ داخل الهاتف فقط'),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => editGitHub(context),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.lock_reset),
-                  title: const Text('تغيير رمز الأدمن'),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => editPin(context),
-                ),
+                _setting(context, 'وقت العمل / التوصيل',
+                    catalog?['deliveryTime']?.toString() ?? '',
+                    () => editText(context, 'deliveryTime', 'وقت التوصيل')),
+                _setting(context, 'رسوم التوصيل',
+                    '${catalog?['deliveryFee'] ?? 0} ج.م',
+                    () => editText(context, 'deliveryFee', 'رسوم التوصيل',
+                        numeric: true)),
+                _setting(context, 'توصيل مجاني فوق',
+                    '${catalog?['freeDeliveryAbove'] ?? 0} ج.م',
+                    () => editText(context, 'freeDeliveryAbove',
+                        'حد التوصيل المجاني',
+                        numeric: true)),
+                _setting(context, 'مواعيد وصول المندوب',
+                    '${(catalog?['deliverySlots'] as List<dynamic>? ?? []).length} مواعيد',
+                    () => editSlots(context)),
               ],
             ),
           ),
         ],
       );
 }
+
+Widget _setting(
+        BuildContext context, String title, String subtitle, VoidCallback tap) =>
+    ListTile(
+      leading: const Icon(Icons.edit_outlined),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_left),
+      onTap: tap,
+    );
+
+Future<void> _pickImage(TextEditingController controller) async {
+  final file = await ImagePicker().pickImage(
+    source: ImageSource.gallery,
+    imageQuality: 70,
+    maxWidth: 1200,
+  );
+  if (file == null) return;
+  final bytes = await file.readAsBytes();
+  controller.text = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+}
+
+class SettingsPage extends StatelessWidget {
+  final SharedPreferences prefs;
+  final Map<String, dynamic>? catalog;
+  final Future<void> Function() publish;
+  final String message;
+  final ValueChanged<String> setMessage;
+  const SettingsPage(
+      this.prefs, this.catalog, this.publish, this.message, this.setMessage,
+      {super.key});
+
+  Future<void> editCatalogText(
+      BuildContext context, String key, String title) async {
+    final controller = TextEditingController(
+        text: catalog?[key]?.toString() ?? '');
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: controller,
+            maxLines: 4,
+            decoration: InputDecoration(labelText: title),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                catalog![key] = controller.text.trim();
+                Navigator.pop(dialogContext);
+                await publish();
+              },
+              child: const Text('حفظ ونشر'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> configureGitHub(BuildContext context) async {
+    final repo = TextEditingController(
+        text: prefs.getString('githubRepo') ??
+            '01099724657mm-ship-it/abu-sitta-data');
+    final token =
+        TextEditingController(text: prefs.getString('githubToken') ?? '');
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('إعداد النشر للتطبيق'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                  'أنشئ Fine-grained GitHub token بصلاحية Contents: Read and write للمستودع الخاص بالبيانات. سيُحفظ على هذا الهاتف فقط.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: repo,
+                decoration:
+                    const InputDecoration(labelText: 'المستودع owner/repo'),
+              ),
+              TextField(
+                controller: token,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'GitHub token'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                await prefs.setString('githubRepo', repo.text.trim());
+                await prefs.setString('githubToken', token.text.trim());
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                setMessage('تم حفظ إعدادات GitHub على الهاتف.');
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> changePin(BuildContext context) async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تغيير رمز الأدمن'),
+          content: TextField(
+            controller: controller,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'رمز جديد (4 أرقام أو أكثر)'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (controller.text.trim().length < 4) return;
+                await prefs.setString('adminPin', controller.text.trim());
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                setMessage('تم تغيير رمز الأدمن.');
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          if (message.isNotEmpty)
+            Card(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              child: Padding(
+                  padding: const EdgeInsets.all(12), child: Text(message)),
+            ),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.store),
+                  title: const Text('اسم المحل'),
+                  subtitle: Text(catalog?['appName']?.toString() ?? ''),
+                  onTap: () => editCatalogText(context, 'appName', 'اسم المحل'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.short_text),
+                  title: const Text('الشعار المختصر'),
+                  subtitle: Text(catalog?['tagline']?.toString() ?? ''),
+                  onTap: () =>
+                      editCatalogText(context, 'tagline', 'الشعار المختصر'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.title),
+                  title: const Text('عنوان الواجهة الرئيسية'),
+                  subtitle: Text(catalog?['heroTitle']?.toString() ?? ''),
+                  onTap: () => editCatalogText(
+                      context, 'heroTitle', 'عنوان الواجهة الرئيسية'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.notes),
+                  title: const Text('وصف الواجهة الرئيسية'),
+                  subtitle: Text(catalog?['heroBody']?.toString() ?? ''),
+                  onTap: () => editCatalogText(
+                      context, 'heroBody', 'وصف الواجهة الرئيسية'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text('نبذة عن المحل'),
+                  subtitle: Text(catalog?['about']?.toString() ?? ''),
+                  onTap: () =>
+                      editCatalogText(context, 'about', 'نبذة عن المحل'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.phone_outlined),
+                  title: const Text('رقم واتساب / الهاتف'),
+                  subtitle: Text(catalog?['phone']?.toString() ?? ''),
+                  onTap: () =>
+                      editCatalogText(context, 'phone', 'رقم المحل'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.location_on_outlined),
+                  title: const Text('عنوان المحل'),
+                  subtitle: Text(catalog?['location']?.toString() ?? ''),
+                  onTap: () =>
+                      editCatalogText(context, 'location', 'عنوان المحل'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.facebook),
+                  title: const Text('رابط فيسبوك'),
+                  subtitle: Text(catalog?['facebookUrl']?.toString() ?? ''),
+                  onTap: () => editCatalogText(
+                      context, 'facebookUrl', 'رابط فيسبوك'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.key),
+                  title: const Text('ربط النشر للتطبيق الرسمي'),
+                  subtitle: const Text('توكن GitHub محفوظ محلياً'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => configureGitHub(context),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.lock_reset),
+                  title: const Text('تغيير رمز الأدمن'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => changePin(context),
+                ),
+              ],
+            ),
+          ),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'تنبيه: الطلبات تُحفظ محلياً في التطبيق الرسمي حالياً. لا تعرض هذه اللوحة طلبات حقيقية أو تغيّر حالتها إلى أن نضيف خدمة طلبات آمنة مشتركة بين التطبيقين.',
+              ),
+            ),
+          ),
+        ],
+      );
+}
+
+Future<bool> _confirmDelete(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تأكيد الحذف'),
+          content: const Text('هل تريد حذف هذا العنصر من التطبيق؟'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('حذف')),
+          ],
+        ),
+      ),
+    ) ??
+    false;
