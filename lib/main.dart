@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -221,6 +222,7 @@ class Dashboard extends StatefulWidget {
 }
 
 class _DashboardState extends State<Dashboard> {
+  static const secureStore = FlutterSecureStorage();
   int tab = 0;
   bool loading = true;
   String message = '';
@@ -298,7 +300,7 @@ class _DashboardState extends State<Dashboard> {
       }
       return;
     }
-    final token = widget.prefs.getString('githubToken') ?? '';
+    final token = await secureStore.read(key: 'githubToken') ?? '';
     final repo = widget.prefs.getString('githubRepo') ??
         '01099724657mm-ship-it/abu-sitta-data';
     if (token.isEmpty) {
@@ -356,7 +358,7 @@ class _DashboardState extends State<Dashboard> {
       OffersPage(catalog, publish),
       NewsPage(catalog, publish),
       DeliveryPage(catalog, publish),
-      SettingsPage(widget.prefs, catalog, publish, message, (text) {
+      SettingsPage(secureStore, catalog, publish, message, (text) {
         setState(() => message = text);
       }),
     ];
@@ -369,20 +371,6 @@ class _DashboardState extends State<Dashboard> {
             tooltip: 'تحديث البيانات',
             onPressed: loading ? null : loadCatalog,
             icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
-            tooltip: 'تسجيل الخروج',
-            onPressed: () async {
-              await BasitAdminBackend.signOut();
-              if (!mounted) return;
-              Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(
-                  builder: (_) => LoginPage(widget.prefs),
-                ),
-                (_) => false,
-              );
-            },
-            icon: const Icon(Icons.logout),
           ),
         ],
       ),
@@ -1045,13 +1033,13 @@ Future<void> _pickImage(TextEditingController controller) async {
 }
 
 class SettingsPage extends StatelessWidget {
-  final SharedPreferences prefs;
+  final FlutterSecureStorage secureStore;
   final Map<String, dynamic>? catalog;
   final Future<void> Function() publish;
   final String message;
   final ValueChanged<String> setMessage;
   const SettingsPage(
-      this.prefs, this.catalog, this.publish, this.message, this.setMessage,
+      this.secureStore, this.catalog, this.publish, this.message, this.setMessage,
       {super.key});
 
   Future<void> editCatalogText(
@@ -1173,52 +1161,57 @@ class SettingsPage extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: () async {
                       final token = TextEditingController(
-                        text: prefs.getString('githubToken') ?? '',
+                        text: await secureStore.read(key: 'githubToken') ?? '',
                       );
-                      await showDialog<void>(
-                        context: context,
-                        builder: (dialogContext) => AlertDialog(
-                          title: const Text('إعداد النشر المباشر'),
-                          content: TextField(
-                            controller: token,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'GitHub token',
-                              hintText: 'مفتاح صلاحية المحتويات فقط',
+                      try {
+                        await showDialog<void>(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            title: const Text('إعداد النشر المباشر'),
+                            content: TextField(
+                              controller: token,
+                              obscureText: true,
+                              decoration: const InputDecoration(
+                                labelText: 'GitHub token',
+                                hintText: 'مفتاح صلاحية المحتويات فقط',
+                              ),
                             ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('إلغاء'),
+                              ),
+                              FilledButton(
+                                onPressed: () async {
+                                  final value = token.text.trim();
+                                  if (value.isEmpty) {
+                                    await secureStore.delete(
+                                      key: 'githubToken',
+                                    );
+                                  } else {
+                                    await secureStore.write(
+                                      key: 'githubToken',
+                                      value: value,
+                                    );
+                                  }
+                                  if (context.mounted) {
+                                    Navigator.pop(dialogContext);
+                                    setMessage(value.isEmpty
+                                        ? 'تم حذف مفتاح النشر'
+                                        : 'تم حفظ مفتاح النشر بشكل آمن');
+                                  }
+                                },
+                                child: const Text('حفظ'),
+                              ),
+                            ],
                           ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(dialogContext),
-                              child: const Text('إلغاء'),
-                            ),
-                            FilledButton(
-                              onPressed: () async {
-                                await prefs.setString(
-                                  'githubToken',
-                                  token.text.trim(),
-                                );
-                                await prefs.setString(
-                                  'githubRepo',
-                                  '01099724657mm-ship-it/abu-sitta-data',
-                                );
-                                if (context.mounted) {
-                                  Navigator.pop(dialogContext);
-                                  setMessage('تم حفظ إعداد النشر المباشر');
-                                }
-                              },
-                              child: const Text('حفظ'),
-                            ),
-                          ],
-                        ),
-                      );
+                        );
+                      } finally {
+                        token.dispose();
+                      }
                     },
                     icon: const Icon(Icons.key_outlined),
-                    label: Text(
-                      (prefs.getString('githubToken') ?? '').isEmpty
-                          ? 'إضافة مفتاح النشر'
-                          : 'تحديث مفتاح النشر',
-                    ),
+                    label: const Text('إعداد / تحديث مفتاح النشر'),
                   ),
                 ),
               ],
