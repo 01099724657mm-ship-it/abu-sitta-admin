@@ -527,14 +527,24 @@ class ProductsPage extends StatelessWidget {
                   FilledButton(
                     onPressed: () async {
                       if (name.text.trim().isEmpty) return;
+                      final categoryName = category.text.trim();
+                      if (categoryName.isEmpty) return;
                       final items =
                           catalog!['products'] as List<dynamic>;
+                      final categories = (catalog!['categories']
+                              as List<dynamic>?)
+                          ?.toList() ??
+                          <dynamic>['الكل'];
+                      if (!categories.contains(categoryName)) {
+                        categories.add(categoryName);
+                        catalog!['categories'] = categories;
+                      }
                       final updated = <String, dynamic>{
                         'id': product?['id'] ??
                             'p${DateTime.now().millisecondsSinceEpoch}',
                         'name': name.text.trim(),
                         'desc': desc.text.trim(),
-                        'category': category.text.trim(),
+                        'category': categoryName,
                         'unit': unit.text.trim(),
                         'price': int.tryParse(price.text.trim()) ?? 0,
                         'image': image.text.trim(),
