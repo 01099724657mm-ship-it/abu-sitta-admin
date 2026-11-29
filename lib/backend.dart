@@ -3,7 +3,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class BasitAdminBackend {
   static const _url = String.fromEnvironment('SUPABASE_URL');
   static const _anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-  static String _branchId = '';
+  static const _defaultBranchId =
+      '11111111-1111-4111-8111-111111111111';
+  static String _branchId = _defaultBranchId;
 
   static bool get isConfigured =>
       _url.startsWith('https://') && _anonKey.isNotEmpty;
@@ -21,6 +23,7 @@ class BasitAdminBackend {
 
   static SupabaseClient get client => Supabase.instance.client;
   static String get branchId => _branchId;
+  static bool get hasStaffSession => client.auth.currentUser != null && _branchId.isNotEmpty;
 
   static Future<List<String>> signIn(String email, String password) async {
     if (!isConfigured) throw StateError('backend_not_configured');
@@ -63,7 +66,7 @@ class BasitAdminBackend {
   }
 
   static Future<void> signOut() async {
-    _branchId = '';
+    _branchId = _defaultBranchId;
     if (isConfigured) await client.auth.signOut();
   }
 
