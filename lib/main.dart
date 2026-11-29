@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'backend.dart';
+
 const catalogUrl =
     'https://raw.githubusercontent.com/01099724657mm-ship-it/abu-sitta-data/main/app-data.json';
 const githubApi = 'https://api.github.com';
@@ -12,6 +14,7 @@ const imagePickerChannel = MethodChannel('abu_sitta_admin/images');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await BasitAdminBackend.initialize();
   runApp(AdminApp(await SharedPreferences.getInstance()));
 }
 
@@ -44,15 +47,43 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final pin = TextEditingController();
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool loading = false;
   String error = '';
 
-  void login() {
-    final savedPin = widget.prefs.getString('adminPin') ?? '2026';
-    if (pin.text.trim() != savedPin) {
-      setState(() => error = 'الرمز غير صحيح');
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> login() async {
+    if (!BasitAdminBackend.isConfigured) {
+      setState(() => error =
+          'الخادم غير مهيأ بعد. يحتاج إعداد SUPABASE_URL وSUPABASE_ANON_KEY.');
       return;
     }
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      await BasitAdminBackend.signIn(
+        email.text.trim(),
+        password.text,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        error = 'تعذر الدخول أو ليس للحساب صلاحية موظف: $e';
+      });
+      return;
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => Dashboard(widget.prefs)),
     );
@@ -77,27 +108,32 @@ class _LoginPageState extends State<LoginPage> {
                       style:
                           TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 8),
-                  Text(
-                    widget.prefs.getString('adminPin') == null
-                        ? 'الرمز الأولي: 2026 — غيّره بعد الدخول'
-                        : 'أدخل رمز الإدارة',
-                  ),
+                  const Text('الدخول بحساب موظف مفعّل من الخادم'),
                   const SizedBox(height: 22),
                   TextField(
-                    controller: pin,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
+                    controller: email,
+                    keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
-                      labelText: 'رمز الإدارة',
+                      labelText: 'البريد الإلكتروني',
                       errorText: error.isEmpty ? null : error,
                       border: const OutlineInputBorder(),
-                      prefixIcon: const Icon(Icons.lock_outline),
+                      prefixIcon: const Icon(Icons.alternate_email),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: password,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'كلمة المرور',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.lock_outline),
                     ),
                     onSubmitted: (_) => login(),
                   ),
                   const SizedBox(height: 16),
                   FilledButton(
-                    onPressed: login,
+                    onPressed: loading ? null : login,
                     style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(50)),
                     child: const Text('دخول'),
@@ -132,6 +168,22 @@ class _DashboardState extends State<Dashboard> {
   Future<void> loadCatalog() async {
     setState(() => loading = true);
     try {
+      if (BasitAdminBackend.isConfigured) {
+        if (BasitAdminBackend.branchId.isEmpty) {
+          throw Exception('حساب الموظف غير مرتبط بفرع');
+        }
+        final response = await BasitAdminBackend.client.rpc(
+          'get_public_catalog',
+          params: {'p_branch_id': BasitAdminBackend.branchId},
+        );
+        if (response is Map) {
+          catalog = Map<String, dynamic>.from(response);
+          message = 'تم تحميل البيانات الحقيقية من الخادم';
+        } else {
+          throw Exception('استجابة الكتالوج غير صالحة');
+        }
+        return;
+      }
       final response = await http
           .get(Uri.parse('$catalogUrl?t=${DateTime.now().millisecondsSinceEpoch}'))
           .timeout(const Duration(seconds: 15));
@@ -151,6 +203,32 @@ class _DashboardState extends State<Dashboard> {
   Future<void> publish() async {
     final data = catalog;
     if (data == null) return;
+    if (BasitAdminBackend.isConfigured) {
+      setState(() {
+        loading = true;
+        message = 'جاري حفظ التعديلات في قاعدة البيانات...';
+      });
+      try {
+        await BasitAdminBackend.syncCatalog(data);
+        data['version'] = ((data['version'] as num?)?.toInt() ?? 0) + 1;
+        data['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+        if (mounted) {
+          setState(() {
+            message = 'تم حفظ التعديلات وربطها بالبيانات الحقيقية.';
+            tab = 1;
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            message = 'فشل حفظ البيانات في Supabase: $e';
+          });
+        }
+      } finally {
+        if (mounted) setState(() => loading = false);
+      }
+      return;
+    }
     final token = widget.prefs.getString('githubToken') ?? '';
     final repo = widget.prefs.getString('githubRepo') ??
         '01099724657mm-ship-it/abu-sitta-data';
@@ -926,89 +1004,6 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Future<void> configureGitHub(BuildContext context) async {
-    final repo = TextEditingController(
-        text: prefs.getString('githubRepo') ??
-            '01099724657mm-ship-it/abu-sitta-data');
-    final token =
-        TextEditingController(text: prefs.getString('githubToken') ?? '');
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('إعداد النشر للتطبيق'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                  'أنشئ Fine-grained GitHub token بصلاحية Contents: Read and write للمستودع الخاص بالبيانات. سيُحفظ على هذا الهاتف فقط.'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: repo,
-                decoration:
-                    const InputDecoration(labelText: 'المستودع owner/repo'),
-              ),
-              TextField(
-                controller: token,
-                obscureText: true,
-                decoration:
-                    const InputDecoration(labelText: 'GitHub token'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('إلغاء')),
-            FilledButton(
-              onPressed: () async {
-                await prefs.setString('githubRepo', repo.text.trim());
-                await prefs.setString('githubToken', token.text.trim());
-                if (dialogContext.mounted) Navigator.pop(dialogContext);
-                setMessage('تم حفظ إعدادات GitHub على الهاتف.');
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> changePin(BuildContext context) async {
-    final controller = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('تغيير رمز الأدمن'),
-          content: TextField(
-            controller: controller,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'رمز جديد (4 أرقام أو أكثر)'),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('إلغاء')),
-            FilledButton(
-              onPressed: () async {
-                if (controller.text.trim().length < 4) return;
-                await prefs.setString('adminPin', controller.text.trim());
-                if (dialogContext.mounted) Navigator.pop(dialogContext);
-                setMessage('تم تغيير رمز الأدمن.');
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ListView(
         padding: const EdgeInsets.all(12),
@@ -1076,19 +1071,6 @@ class SettingsPage extends StatelessWidget {
                   subtitle: Text(catalog?['facebookUrl']?.toString() ?? ''),
                   onTap: () => editCatalogText(
                       context, 'facebookUrl', 'رابط فيسبوك'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.key),
-                  title: const Text('ربط النشر للتطبيق الرسمي'),
-                  subtitle: const Text('توكن GitHub محفوظ محلياً'),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => configureGitHub(context),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.lock_reset),
-                  title: const Text('تغيير رمز الأدمن'),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => changePin(context),
                 ),
               ],
             ),
