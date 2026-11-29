@@ -34,9 +34,75 @@ class AdminApp extends StatelessWidget {
         ),
         home: Directionality(
           textDirection: TextDirection.rtl,
-          child: LoginPage(prefs),
+          child: SessionGate(prefs),
         ),
       );
+}
+
+class SessionGate extends StatefulWidget {
+  final SharedPreferences prefs;
+  const SessionGate(this.prefs, {super.key});
+
+  @override
+  State<SessionGate> createState() => _SessionGateState();
+}
+
+class _SessionGateState extends State<SessionGate> {
+  bool loading = true;
+  bool authenticated = false;
+  String error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    restoreSession();
+  }
+
+  Future<void> restoreSession() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      authenticated = await BasitAdminBackend.restoreStaffSession();
+    } catch (_) {
+      error = 'تعذر التحقق من جلسة الدخول. تحقق من اتصال الإنترنت وحاول مجدداً.';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (error.isNotEmpty) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(error, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: restoreSession,
+                  child: const Text('إعادة المحاولة'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return authenticated
+        ? Dashboard(widget.prefs)
+        : LoginPage(widget.prefs);
+  }
 }
 
 class LoginPage extends StatefulWidget {
@@ -108,7 +174,8 @@ class _LoginPageState extends State<LoginPage> {
                       style:
                           TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 8),
-                  const Text('الدخول بحساب موظف مفعّل من الخادم'),
+                  const Text(
+                      'سجّل الدخول مرة واحدة؛ سيظل التطبيق متصلاً على هذا الجهاز حتى تسجّل الخروج.'),
                   const SizedBox(height: 22),
                   TextField(
                     controller: email,
@@ -300,6 +367,20 @@ class _DashboardState extends State<Dashboard> {
             tooltip: 'تحديث البيانات',
             onPressed: loading ? null : loadCatalog,
             icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            tooltip: 'تسجيل الخروج',
+            onPressed: () async {
+              await BasitAdminBackend.signOut();
+              if (!mounted) return;
+              Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(
+                  builder: (_) => LoginPage(widget.prefs),
+                ),
+                (_) => false,
+              );
+            },
+            icon: const Icon(Icons.logout),
           ),
         ],
       ),

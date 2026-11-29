@@ -25,6 +25,24 @@ class BasitAdminBackend {
   static Future<List<String>> signIn(String email, String password) async {
     if (!isConfigured) throw StateError('backend_not_configured');
     await client.auth.signInWithPassword(email: email, password: password);
+    return _loadStaffRoles();
+  }
+
+  static Future<bool> restoreStaffSession() async {
+    if (!isConfigured || client.auth.currentUser == null) return false;
+    try {
+      await _loadStaffRoles();
+      return true;
+    } on AuthException catch (error) {
+      if (error.message == 'staff_role_required') {
+        await signOut();
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  static Future<List<String>> _loadStaffRoles() async {
     final user = client.auth.currentUser;
     if (user == null) throw AuthException('authentication_required');
     final rows = await client
@@ -40,12 +58,13 @@ class BasitAdminBackend {
     final branchRows = rows as List<dynamic>;
     _branchId =
         (branchRows.first as Map)['branch_id']?.toString() ?? '';
+    if (_branchId.isEmpty) throw AuthException('staff_branch_required');
     return roles;
   }
 
   static Future<void> signOut() async {
-    if (!isConfigured) return;
-    await client.auth.signOut();
+    _branchId = '';
+    if (isConfigured) await client.auth.signOut();
   }
 
   static Future<List<Map<String, dynamic>>> products() async {
