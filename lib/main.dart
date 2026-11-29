@@ -1025,70 +1025,6 @@ class DeliveryPage extends StatelessWidget {
               ],
             ),
           ),
-          Card(
-            child: Column(
-              children: [
-                const ListTile(
-                  leading: Icon(Icons.cloud_sync_outlined),
-                  title: Text('ربط النشر المباشر'),
-                  subtitle: Text('يحفظ التعديلات في الكتالوج المشترك ليظهر في التطبيق فوراً'),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final token = TextEditingController(
-                        text: prefs.getString('githubToken') ?? '',
-                      );
-                      await showDialog<void>(
-                        context: context,
-                        builder: (dialogContext) => AlertDialog(
-                          title: const Text('إعداد النشر المباشر'),
-                          content: TextField(
-                            controller: token,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'GitHub token',
-                              hintText: 'مفتاح صلاحية المحتويات فقط',
-                            ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(dialogContext),
-                              child: const Text('إلغاء'),
-                            ),
-                            FilledButton(
-                              onPressed: () async {
-                                await prefs.setString(
-                                  'githubToken',
-                                  token.text.trim(),
-                                );
-                                await prefs.setString(
-                                  'githubRepo',
-                                  '01099724657mm-ship-it/abu-sitta-data',
-                                );
-                                if (context.mounted) {
-                                  Navigator.pop(dialogContext);
-                                  setMessage('تم حفظ إعداد النشر المباشر');
-                                }
-                              },
-                              child: const Text('حفظ'),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.key_outlined),
-                    label: Text(
-                      (prefs.getString('githubToken') ?? '').isEmpty
-                          ? 'إضافة مفتاح النشر'
-                          : 'تحديث مفتاح النشر',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       );
 }
@@ -1218,6 +1154,72 @@ class SettingsPage extends StatelessWidget {
                   subtitle: Text(catalog?['facebookUrl']?.toString() ?? ''),
                   onTap: () => editCatalogText(
                       context, 'facebookUrl', 'رابط فيسبوك'),
+                ),
+              ],
+            ),
+          ),
+          Card(
+            child: Column(
+              children: [
+                const ListTile(
+                  leading: Icon(Icons.cloud_sync_outlined),
+                  title: Text('ربط النشر المباشر'),
+                  subtitle: Text(
+                    'يحفظ التعديلات في الكتالوج المشترك ليظهر في التطبيق فوراً',
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final token = TextEditingController(
+                        text: prefs.getString('githubToken') ?? '',
+                      );
+                      await showDialog<void>(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: const Text('إعداد النشر المباشر'),
+                          content: TextField(
+                            controller: token,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: 'GitHub token',
+                              hintText: 'مفتاح صلاحية المحتويات فقط',
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext),
+                              child: const Text('إلغاء'),
+                            ),
+                            FilledButton(
+                              onPressed: () async {
+                                await prefs.setString(
+                                  'githubToken',
+                                  token.text.trim(),
+                                );
+                                await prefs.setString(
+                                  'githubRepo',
+                                  '01099724657mm-ship-it/abu-sitta-data',
+                                );
+                                if (context.mounted) {
+                                  Navigator.pop(dialogContext);
+                                  setMessage('تم حفظ إعداد النشر المباشر');
+                                }
+                              },
+                              child: const Text('حفظ'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.key_outlined),
+                    label: Text(
+                      (prefs.getString('githubToken') ?? '').isEmpty
+                          ? 'إضافة مفتاح النشر'
+                          : 'تحديث مفتاح النشر',
+                    ),
+                  ),
                 ),
               ],
             ),
