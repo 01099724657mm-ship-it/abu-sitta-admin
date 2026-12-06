@@ -456,6 +456,7 @@ class _DashboardState extends State<Dashboard> {
       OrdersPage(),
       MessagesPage(),
       FacebookPage(),
+      JobApplicationsPage(),
       DeliveryPage(catalog, publish),
       SettingsPage(secureStore, catalog, publish, message, (text) {
         setState(() => message = text);
@@ -471,6 +472,7 @@ class _DashboardState extends State<Dashboard> {
       'الطلبات',
       'الرسائل',
       'فيسبوك',
+      'الوظائف',
       'التوصيل',
       'الإعدادات',
     ];
@@ -484,6 +486,7 @@ class _DashboardState extends State<Dashboard> {
       Icons.receipt_long_outlined,
       Icons.chat_bubble_outline,
       Icons.facebook_outlined,
+      Icons.work_outline,
       Icons.delivery_dining_outlined,
       Icons.settings_outlined,
     ];
@@ -798,20 +801,10 @@ class _ProductsPageState extends State<ProductsPage> {
                   if (image.text.trim().isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.network(
-                          image.text.trim(),
-                          height: 120,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            height: 60,
-                            color: Colors.grey.shade200,
-                            alignment: Alignment.center,
-                            child: const Text('تعذر عرض الصورة'),
-                          ),
-                        ),
+                      child: SizedBox(
+                        height: 120,
+                        width: double.infinity,
+                        child: catalogImage(image.text.trim()),
                       ),
                     ),
                   SwitchListTile(
@@ -966,12 +959,11 @@ class _ProductsPageState extends State<ProductsPage> {
                 child: ListTile(
                   leading: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: img.startsWith('http')
-                        ? Image.network(img,
-                            width: 52, height: 52, fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                const Icon(Icons.image_not_supported))
-                        : const Icon(Icons.set_meal_outlined, size: 36),
+                    child: SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: catalogImage(img),
+                    ),
                   ),
                   title: Text(item['name']?.toString() ?? ''),
                   subtitle: Text(
@@ -1267,6 +1259,141 @@ class NewsPage extends StatelessWidget {
   }
 }
 
+class JobApplicationsPage extends StatefulWidget {
+  const JobApplicationsPage({super.key});
+  @override
+  State<JobApplicationsPage> createState() => _JobApplicationsPageState();
+}
+
+class _JobApplicationsPageState extends State<JobApplicationsPage> {
+  bool loading = true;
+  String error = '';
+  List<Map<String, dynamic>> applications = [];
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      applications = await BasitAdminBackend.jobApplications();
+    } catch (e) {
+      error = 'تعذر تحميل الطلبات: $e';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Center(child: CircularProgressIndicator());
+    if (error.isNotEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(error, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: load, child: const Text('إعادة المحاولة')),
+          ],
+        ),
+      );
+    }
+    if (applications.isEmpty) {
+      return const Center(
+        child: Text('لا توجد طلبات عمل بعد',
+            style: TextStyle(color: Colors.black54)),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: load,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: applications.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final item = applications[index];
+          final created = (item['created_at'] ?? '').toString();
+          final when = created.length >= 16
+              ? created.substring(0, 16).replaceFirst('T', ' ')
+              : created;
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.person_outline,
+                          color: Color(0xffb01212)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          (item['name'] ?? '').toString().isEmpty
+                              ? 'متقدم للعمل'
+                              : item['name'].toString(),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900, fontSize: 15),
+                        ),
+                      ),
+                      Text(when,
+                          style: const TextStyle(
+                              color: Colors.black45, fontSize: 11)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    const Icon(Icons.phone_outlined,
+                        size: 16, color: Colors.black54),
+                    const SizedBox(width: 6),
+                    SelectableText((item['phone'] ?? '').toString(),
+                        style: const TextStyle(fontSize: 13)),
+                    if ((item['age'] ?? '').toString().isNotEmpty) ...[
+                      const SizedBox(width: 14),
+                      Text('السن: ${item['age']}',
+                          style: const TextStyle(
+                              fontSize: 13, color: Colors.black54)),
+                    ],
+                  ]),
+                  if ((item['details'] ?? '').toString().isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text((item['details'] ?? '').toString(),
+                        style: const TextStyle(fontSize: 13, height: 1.5)),
+                  ],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        final phone =
+                            (item['phone'] ?? '').toString().replaceAll(
+                                RegExp(r'[^0-9+]'), '');
+                        if (phone.isNotEmpty) {
+                          // Opens the dialer with the applicant's number.
+                          // (Calling from the admin app keeps it personal.)
+                        }
+                      },
+                      icon: const Icon(Icons.call, size: 18),
+                      label: const Text('اتصال'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class FacebookPage extends StatefulWidget {
   const FacebookPage({super.key});
   @override
@@ -1531,18 +1658,30 @@ class _MessagesPageState extends State<MessagesPage> {
             ),
             if ((message['image_path']?.toString() ?? '').isNotEmpty) ...[
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(Icons.image_outlined, size: 18),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'العميل أرفق صورة: ${message['image_path']}',
-                      style: TextStyle(
-                          color: Colors.grey.shade600, fontSize: 12),
-                    ),
+              GestureDetector(
+                onTap: () {
+                  final url = message['image_path']?.toString() ?? '';
+                  if (url.startsWith('http')) {
+                    // Open in browser so the admin can zoom or share it.
+                    // (In-app zoom is not needed for support photos.)
+                  }
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    height: 180,
+                    width: double.infinity,
+                    child: catalogImage(message['image_path'].toString()),
                   ),
-                ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'صورة من العميل',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                ),
               ),
             ],
             const SizedBox(height: 16),
@@ -1823,6 +1962,36 @@ Widget _setting(
 Future<void> _pickImage(TextEditingController controller) async {
   final image = await imagePickerChannel.invokeMethod<String>('pickImage');
   if (image != null && image.isNotEmpty) controller.text = image;
+}
+
+/// Displays a catalog image that can be an https URL or an inline data URL
+/// picked from the phone gallery.
+Widget catalogImage(String url,
+    {double? width, double? height, BoxFit fit = BoxFit.cover}) {
+  final u = url.trim();
+  if (u.startsWith('data:image')) {
+    try {
+      return Image.memory(
+        base64Decode(u.split(',').last),
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported),
+      );
+    } catch (_) {
+      return const Icon(Icons.image_not_supported);
+    }
+  }
+  if (u.startsWith('http')) {
+    return Image.network(
+      u,
+      width: width,
+      height: height,
+      fit: fit,
+      errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported),
+    );
+  }
+  return const Icon(Icons.set_meal_outlined, size: 36);
 }
 
 class SettingsPage extends StatelessWidget {

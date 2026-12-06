@@ -165,6 +165,7 @@ class BasitAdminBackend {
         'minimum_stock': 0,
         'is_available': product['available'] != false,
         'is_featured': product['popular'] == true,
+        'image': product['image']?.toString() ?? '',
       };
       if (categoryIds[categoryName] != null) {
         values['category_id'] = categoryIds[categoryName];
@@ -179,9 +180,8 @@ class BasitAdminBackend {
           .upsert(productRows, onConflict: 'branch_id,sku');
     }
 
-    // Only mark removed products unavailable when the saved catalog
-    // actually lists products, so an empty or stale catalog can never
-    // wipe the whole store.
+    // Products removed from the saved catalog are deleted for real, with a
+    // fallback to hiding them when a database constraint blocks the delete.
     if (products.isNotEmpty) {
       final existingProducts = await client
           .from('products')
@@ -193,11 +193,19 @@ class BasitAdminBackend {
             ((row)['sku'] ?? '').toString(),
       ];
       if (removed.isNotEmpty) {
-        await client
-            .from('products')
-            .update({'is_available': false})
-            .eq('branch_id', _branchId)
-            .inFilter('sku', removed);
+        try {
+          await client
+              .from('products')
+              .delete()
+              .eq('branch_id', _branchId)
+              .inFilter('sku', removed);
+        } catch (_) {
+          await client
+              .from('products')
+              .update({'is_available': false})
+              .eq('branch_id', _branchId)
+              .inFilter('sku', removed);
+        }
       }
     }
 
@@ -269,6 +277,18 @@ class BasitAdminBackend {
         await client.from('announcements').insert(inserts);
       }
     }
+  }
+
+  static Future<List<Map<String, dynamic>>> jobApplications() async {
+    final rows = await client
+        .from('job_applications')
+        .select()
+        .eq('branch_id', _branchId)
+        .order('created_at', ascending: false)
+        .limit(100);
+    return rows
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList(growable: false);
   }
 
   static Future<List<Map<String, dynamic>>> orders() async {

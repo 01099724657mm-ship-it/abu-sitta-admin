@@ -81,6 +81,7 @@ class AdminAlerts {
   static bool _primed = false;
   static String? _lastMessageId;
   static String? _lastOrderId;
+  static String? _lastJobId;
 
   /// Records the current newest rows without alerting, so the admin is only
   /// notified about messages and orders that arrive from now on.
@@ -92,7 +93,7 @@ class AdminAlerts {
           .select('id')
           .order('created_at', ascending: false)
           .limit(1);
-      if (messages is List && messages.isNotEmpty) {
+      if (messages.isNotEmpty) {
         final id = ((messages.first as Map)['id'] ?? '').toString();
         if (_primed && id != _lastMessageId) {
           await notify(
@@ -105,12 +106,30 @@ class AdminAlerts {
         }
         _lastMessageId = id;
       }
+      final jobs = await BasitAdminBackend.client
+          .from('job_applications')
+          .select('id')
+          .order('created_at', ascending: false)
+          .limit(1);
+      if (jobs.isNotEmpty) {
+        final id = ((jobs.first as Map)['id'] ?? '').toString();
+        if (_primed && id != _lastJobId) {
+          await notify(
+            'طلب عمل جديد',
+            'حد قدم في «اعمل معنا» — شوف تفاصيله في تبويب الوظائف.',
+            channelId: 'admin_jobs',
+            channelName: 'طلبات العمل',
+            id: 3,
+          );
+        }
+        _lastJobId = id;
+      }
       final orders = await BasitAdminBackend.client
           .from('orders')
           .select('id')
           .order('created_at', ascending: false)
           .limit(1);
-      if (orders is List && orders.isNotEmpty) {
+      if (orders.isNotEmpty) {
         final id = ((orders.first as Map)['id'] ?? '').toString();
         if (_primed && id != _lastOrderId) {
           await notify(
@@ -159,6 +178,20 @@ class AdminAlerts {
                 channelId: 'admin_orders',
                 channelName: 'الطلبات الجديدة',
                 id: 2,
+              );
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'job_applications',
+            callback: (payload) {
+              notify(
+                'طلب عمل جديد',
+                'حد قدم في «اعمل معنا» — شوف تفاصيله في تبويب الوظائف.',
+                channelId: 'admin_jobs',
+                channelName: 'طلبات العمل',
+                id: 3,
               );
             },
           )
