@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend.dart';
+import 'alerts.dart';
 
 const catalogUrl =
     'https://raw.githubusercontent.com/01099724657mm-ship-it/abu-sitta-data/main/app-data.json';
@@ -265,6 +266,13 @@ class _DashboardState extends State<Dashboard> {
   void initState() {
     super.initState();
     loadCatalog();
+    AdminAlerts.start();
+  }
+
+  @override
+  void dispose() {
+    AdminAlerts.stop();
+    super.dispose();
   }
 
   Future<void> loadCatalog() async {
