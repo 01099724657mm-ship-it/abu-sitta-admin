@@ -315,37 +315,52 @@ class _DashboardState extends State<Dashboard> {
         if (BasitAdminBackend.branchId.isEmpty) {
           throw Exception('حساب الموظف غير مرتبط بفرع');
         }
-        final response = await BasitAdminBackend.client.rpc(
-          'get_public_catalog',
-          params: {'p_branch_id': BasitAdminBackend.branchId},
-        );
-        if (response is Map) {
-          catalog = Map<String, dynamic>.from(response);
-          // The RPC identifies products by their database id; remap to the
-          // stable sku so edits update the existing row instead of saving
-          // an unwanted duplicate.
-          final rows = await BasitAdminBackend.client
-              .from('products')
-              .select('id, sku')
-              .eq('branch_id', BasitAdminBackend.branchId);
-          final idToSku = <String, String>{
-            for (final row in rows as List<dynamic>)
-              ((row as Map)['id'] ?? '').toString():
-                  (row['sku'] ?? '').toString(),
-          };
-          final products =
-              (catalog!['products'] as List<dynamic>? ?? const [])
-                  .whereType<Map>()
-                  .toList();
-          for (final item in products) {
-            final sku = idToSku[item['id']?.toString() ?? ''];
-            if (sku != null && sku.isNotEmpty) item['id'] = sku;
-          }
-          await widget.prefs.setString('cached_catalog', jsonEncode(catalog));
-          message = 'تم تحميل البيانات الحقيقية من الخادم';
-        } else {
-          throw Exception('استجابة الكتالوج غير صالحة');
+        // Offers, coupons and announcements come from the public RPC; the
+        // products always come straight from the table so hidden products
+        // stay visible and re-publishable in the admin list.
+        Map<String, dynamic> live = <String, dynamic>{};
+        try {
+          final response = await BasitAdminBackend.client.rpc(
+            'get_public_catalog',
+            params: {'p_branch_id': BasitAdminBackend.branchId},
+          );
+          if (response is Map) live = Map<String, dynamic>.from(response);
+        } catch (_) {}
+        final rows = await BasitAdminBackend.client
+            .from('products')
+            .select(
+                'sku, name, description, unit, sale_price, is_available, '
+                'is_featured, image, categories(name)')
+            .eq('branch_id', BasitAdminBackend.branchId)
+            .order('created_at', ascending: true);
+        final products = <Map<String, dynamic>>[];
+        for (final row in rows as List<dynamic>) {
+          final map = Map<String, dynamic>.from(row as Map);
+          final name = (map['name'] ?? '').toString().trim();
+          if (name.isEmpty) continue;
+          final unitRaw = (map['unit'] ?? '').toString();
+          final unit = unitRaw == 'kg'
+              ? 'كيلو'
+              : unitRaw == 'pack'
+                  ? 'عبوة'
+                  : 'قطعة';
+          products.add({
+            'id': (map['sku'] ?? '').toString(),
+            'name': name,
+            'desc': (map['description'] ?? '').toString(),
+            'category':
+                ((map['categories'] as Map?)?['name'] ?? 'أخري').toString(),
+            'unit': unit,
+            'price': (map['sale_price'] as num?)?.round() ?? 0,
+            'image': (map['image'] ?? '').toString(),
+            'popular': map['is_featured'] == true,
+            'available': map['is_available'] != false,
+          });
         }
+        live['products'] = products;
+        catalog = live;
+        await widget.prefs.setString('cached_catalog', jsonEncode(catalog));
+        message = 'تم تحميل البيانات الحقيقية من الخادم';
         return;
       }
       final response = await http
