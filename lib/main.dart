@@ -266,7 +266,7 @@ class _DashboardState extends State<Dashboard> {
   void initState() {
     super.initState();
     loadCatalog();
-    AdminAlerts.start();
+    AdminAlerts.start(widget.prefs);
   }
 
   @override
@@ -402,6 +402,7 @@ class _DashboardState extends State<Dashboard> {
       NewsPage(catalog, publish),
       OrdersPage(),
       MessagesPage(),
+      FacebookPage(),
       DeliveryPage(catalog, publish),
       SettingsPage(secureStore, catalog, publish, message, (text) {
         setState(() => message = text);
@@ -416,6 +417,7 @@ class _DashboardState extends State<Dashboard> {
       'الإشعارات',
       'الطلبات',
       'الرسائل',
+      'فيسبوك',
       'التوصيل',
       'الإعدادات',
     ];
@@ -428,6 +430,7 @@ class _DashboardState extends State<Dashboard> {
       Icons.notifications_outlined,
       Icons.receipt_long_outlined,
       Icons.chat_bubble_outline,
+      Icons.facebook_outlined,
       Icons.delivery_dining_outlined,
       Icons.settings_outlined,
     ];
@@ -1153,6 +1156,147 @@ class NewsPage extends StatelessWidget {
                 ),
               );
             },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class FacebookPage extends StatefulWidget {
+  const FacebookPage({super.key});
+  @override
+  State<FacebookPage> createState() => _FacebookPageState();
+}
+
+class _FacebookPageState extends State<FacebookPage> {
+  final token = TextEditingController();
+  bool saved = false;
+  String status = '';
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadToken();
+  }
+
+  Future<void> _loadToken() async {
+    final current = await FacebookAlerts.token();
+    if (mounted) {
+      setState(() {
+        token.text = current;
+        saved = current.isNotEmpty;
+        status = current.isEmpty
+            ? 'أدخل مفتاح الصفحة لتشغيل إشعارات فيسبوك.'
+            : 'الإشعارات شغالة — أي نشاط جديد على الصفحة هينزّل إشعار.';
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    setState(() => busy = true);
+    await FacebookAlerts.saveToken(token.text);
+    final ok = token.text.trim().isNotEmpty;
+    var pageName = '';
+    if (ok) {
+      try {
+        final res = await http.get(Uri.parse(
+            'https://graph.facebook.com/v21.0/me?fields=name'
+            '&access_token=${token.text.trim()}'));
+        if (res.statusCode == 200) {
+          pageName =
+              ((jsonDecode(res.body) as Map)['name'] ?? '').toString();
+        } else {
+          pageName = 'المفتاح مرفوض من فيسبوك (${res.statusCode})';
+        }
+      } catch (e) {
+        pageName = 'تعذر التحقق: $e';
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      saved = ok;
+      status = ok
+          ? (pageName.startsWith('المفتاح') || pageName.startsWith('تعذر')
+              ? pageName
+              : 'تم الحفظ والإشعارات شغالة على صفحة: $pageName')
+          : 'اتمشى المفتاح — الإشعارات متوقفة.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(children: [
+                  Icon(Icons.facebook, color: Color(0xff1877f2)),
+                  SizedBox(width: 8),
+                  Text('إشعارات صفحة فيسبوك',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+                ]),
+                const SizedBox(height: 8),
+                const Text(
+                  'أي تعليق أو إشارة أو تفاعل جديد على صفحة المحل هينزّل '
+                  'إشعار فوري في التطبيق.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: token,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'مفتاح الصفحة (Page Access Token)',
+                    border: OutlineInputBorder(),
+                    hintText: 'EAAG...',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: busy ? null : _save,
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('حفظ وتشغيل الإشعارات'),
+                ),
+                const SizedBox(height: 8),
+                Text(status, style: const TextStyle(fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Text('إزاي تجيب المفتاح؟',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                SizedBox(height: 8),
+                Text(
+                  '1. افتح developers.facebook.com/tools/explorer من كروم.\n'
+                  '2. سجّل دخول بحساب صفحة أبو سته.\n'
+                  '3. اختار الصفحة في قايمة "Page / App" فوق.\n'
+                  '4. فعّل الصلاحيات pages_show_list و pages_read_engagement.\n'
+                  '5. انسخ المفتاح اللي في الحقل والصقه هنا واضغط حفظ.',
+                  style: TextStyle(fontSize: 13, height: 1.6),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'ملحوظة: المفتاح بيصح لمدة حوالي 60 يوم، وبعدها حطه تاني.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
           ),
         ),
       ],
