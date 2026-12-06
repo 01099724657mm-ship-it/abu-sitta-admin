@@ -68,7 +68,7 @@ class AdminApp extends StatelessWidget {
         ),
         home: Directionality(
           textDirection: TextDirection.rtl,
-          child: Dashboard(prefs),
+          child: SessionGate(prefs),
         ),
       );
 }
