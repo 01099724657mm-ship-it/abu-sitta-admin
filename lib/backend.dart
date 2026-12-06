@@ -266,4 +266,30 @@ class BasitAdminBackend {
       },
     );
   }
+
+  // ------------------------------------------------------------------ messages
+  static Future<List<Map<String, dynamic>>> supportMessages() async {
+    final rows = await client
+        .from('support_messages')
+        .select()
+        .order('created_at', ascending: false)
+        .limit(200);
+    return rows
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList(growable: false);
+  }
+
+  static Future<void> replySupportMessage(String id, String reply) async {
+    await client.from('support_messages').update({
+      'reply': reply,
+      'replied_by': client.auth.currentUser?.id,
+      'replied_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', id);
+  }
+
+  static Future<void> markMessageRead(String id) async {
+    await client.from('support_messages').update({
+      'read_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', id);
+  }
 }

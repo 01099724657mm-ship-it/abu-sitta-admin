@@ -33,6 +33,38 @@ class AdminApp extends StatelessWidget {
             seedColor: const Color(0xffd12b2b),
             secondary: const Color(0xffd4a03a),
           ),
+          appBarTheme: const AppBarTheme(
+            centerTitle: false,
+            elevation: 0,
+          ),
+          cardTheme: CardThemeData(
+            elevation: 1.5,
+            shadowColor: Colors.black26,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            surfaceTintColor: Colors.white,
+          ),
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: const Color(0xfffaf7f5),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xffd12b2b), width: 1.6),
+            ),
+          ),
         ),
         home: Directionality(
           textDirection: TextDirection.rtl,
@@ -361,6 +393,7 @@ class _DashboardState extends State<Dashboard> {
       CouponsPage(catalog, publish),
       NewsPage(catalog, publish),
       OrdersPage(),
+      MessagesPage(),
       DeliveryPage(catalog, publish),
       SettingsPage(secureStore, catalog, publish, message, (text) {
         setState(() => message = text);
@@ -374,6 +407,7 @@ class _DashboardState extends State<Dashboard> {
       'الكوبونات',
       'الإشعارات',
       'الطلبات',
+      'الرسائل',
       'التوصيل',
       'الإعدادات',
     ];
@@ -385,6 +419,7 @@ class _DashboardState extends State<Dashboard> {
       Icons.confirmation_number_outlined,
       Icons.notifications_outlined,
       Icons.receipt_long_outlined,
+      Icons.chat_bubble_outline,
       Icons.delivery_dining_outlined,
       Icons.settings_outlined,
     ];
@@ -392,6 +427,23 @@ class _DashboardState extends State<Dashboard> {
       appBar: AppBar(
         title: Text(titles[tab],
             style: const TextStyle(fontWeight: FontWeight.w900)),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerRight,
+              end: Alignment.centerLeft,
+              colors: [Color(0xffb01212), Color(0xffd12b2b)],
+            ),
+          ),
+        ),
+        foregroundColor: Colors.white,
+        titleTextStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 20,
+          fontWeight: FontWeight.w900,
+        ),
+        iconTheme: const IconThemeData(color: Colors.white),
+        actionsIconTheme: const IconThemeData(color: Colors.white),
         leading: Builder(
           builder: (context) => IconButton(
             icon: const Icon(Icons.menu),
@@ -407,41 +459,78 @@ class _DashboardState extends State<Dashboard> {
         ],
       ),
       drawer: Drawer(
+        backgroundColor: const Color(0xff211511),
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
             DrawerHeader(
-              decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary),
-              child: const Column(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [Color(0xffb01212), Color(0xff7c0d0d)],
+                ),
+              ),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Icon(Icons.storefront, color: Colors.white, size: 40),
-                  SizedBox(height: 8),
-                  Text('أدمن أبو سته',
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black38, blurRadius: 8),
+                      ],
+                    ),
+                    child: const Icon(Icons.storefront,
+                        color: Color(0xffb01212), size: 34),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('أدمن أبو سته',
                       style: TextStyle(
                           color: Colors.white,
-                          fontSize: 20,
+                          fontSize: 21,
                           fontWeight: FontWeight.w900)),
+                  const Text('لوحة إدارة المتجر',
+                      style: TextStyle(color: Color(0xfff3d9a4), fontSize: 12)),
                 ],
               ),
             ),
             for (var i = 0; i < titles.length; i++)
-              ListTile(
-                leading: Icon(icons[i]),
-                title: Text(titles[i]),
-                selected: i == tab,
-                onTap: () {
-                  Navigator.pop(context);
-                  setState(() => tab = i);
-                },
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: ListTile(
+                  leading: Icon(icons[i],
+                      color: i == tab ? Colors.white : Colors.white70),
+                  title: Text(titles[i],
+                      style: TextStyle(
+                        color: i == tab ? Colors.white : Colors.white70,
+                        fontWeight:
+                            i == tab ? FontWeight.w900 : FontWeight.w500,
+                      )),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  selectedTileColor: const Color(0xffd12b2b),
+                  selectedColor: Colors.white,
+                  selected: i == tab,
+                  onTap: () {
+                    Navigator.pop(context);
+                    setState(() => tab = i);
+                  },
+                ),
               ),
           ],
         ),
       ),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : pages[tab],
+      body: Container(
+        color: const Color(0xfff5f1ec),
+        child: loading
+            ? const Center(child: CircularProgressIndicator())
+            : pages[tab],
+      ),
     );
   }
 }
@@ -1059,6 +1148,270 @@ class NewsPage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class MessagesPage extends StatefulWidget {
+  const MessagesPage({super.key});
+  @override
+  State<MessagesPage> createState() => _MessagesPageState();
+}
+
+class _MessagesPageState extends State<MessagesPage> {
+  bool loading = true;
+  String error = '';
+  List<Map<String, dynamic>> messages = [];
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    if (!BasitAdminBackend.isConfigured ||
+        !BasitAdminBackend.hasStaffSession) {
+      setState(() {
+        loading = false;
+        error = 'الرسائل تحتاج تسجيل دخول موظف مربوط بخدمة Supabase.';
+      });
+      return;
+    }
+    try {
+      messages = await BasitAdminBackend.supportMessages();
+    } catch (e) {
+      error = 'تعذر تحميل الرسائل: $e\n'
+          'لو الرسايل بتظهر بالغلط ده، شغّل سكريبت supabase/SUPPORT_MESSAGES_SETUP.md '
+          'في لوحة Supabase مرة واحدة.';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> openThread(Map<String, dynamic> message) async {
+    final id = message['id']?.toString() ?? '';
+    final alreadyReplied =
+        (message['reply']?.toString() ?? '').trim().isNotEmpty;
+    if ((message['read_at']?.toString() ?? '').isEmpty) {
+      try {
+        await BasitAdminBackend.markMessageRead(id);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final replyController =
+        TextEditingController(text: alreadyReplied ? message['reply'].toString() : '');
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            18, 14, 18, 18 + MediaQuery.of(sheetContext).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: const Color(0xffd12b2b),
+                  child: Text(
+                    (message['customer_name']?.toString().isNotEmpty ?? false)
+                        ? message['customer_name'].toString().substring(0, 1)
+                        : '؟',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        message['customer_name']?.toString().isNotEmpty ?? false
+                            ? message['customer_name'].toString()
+                            : 'عميل',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900, fontSize: 16),
+                      ),
+                      if ((message['customer_phone']?.toString() ?? '')
+                          .isNotEmpty)
+                        Text(message['customer_phone'].toString(),
+                            style: TextStyle(
+                                color: Colors.grey.shade600, fontSize: 12)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xfff5f1ec),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(message['body']?.toString() ?? ''),
+            ),
+            if ((message['image_path']?.toString() ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.image_outlined, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'العميل أرفق صورة: ${message['image_path']}',
+                      style: TextStyle(
+                          color: Colors.grey.shade600, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 16),
+            TextField(
+              controller: replyController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'اكتب ردك للعميل هنا...',
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () async {
+                final reply = replyController.text.trim();
+                if (reply.isEmpty) return;
+                try {
+                  await BasitAdminBackend.replySupportMessage(id, reply);
+                  if (sheetContext.mounted) Navigator.pop(sheetContext);
+                  await load();
+                } catch (e) {
+                  ScaffoldMessenger.of(sheetContext).showSnackBar(
+                    SnackBar(content: Text('فشل إرسال الرد: $e')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.send),
+              label: Text(alreadyReplied ? 'تعديل الرد' : 'إرسال الرد'),
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (error.isNotEmpty && messages.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(error, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: load,
+                icon: const Icon(Icons.refresh),
+                label: const Text('إعادة المحاولة'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (messages.isEmpty) {
+      return const Center(child: Text('لا توجد رسائل من العملاء بعد'));
+    }
+    return RefreshIndicator(
+      onRefresh: load,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: messages.length,
+        itemBuilder: (context, index) {
+          final m = messages[index];
+          final name = m['customer_name']?.toString() ?? '';
+          final body = m['body']?.toString() ?? '';
+          final unread = (m['read_at']?.toString() ?? '').isEmpty;
+          final replied = (m['reply']?.toString() ?? '').trim().isNotEmpty;
+          return Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              onTap: () => openThread(m),
+              leading: CircleAvatar(
+                backgroundColor:
+                    unread ? const Color(0xffd12b2b) : const Color(0xfff3d9a4),
+                child: Text(
+                  name.isNotEmpty ? name.substring(0, 1) : '؟',
+                  style: TextStyle(
+                    color: unread ? Colors.white : Colors.black87,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              title: Text(
+                name.isEmpty ? 'عميل' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: Text(
+                body,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (unread)
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: const BoxDecoration(
+                        color: Color(0xffd12b2b),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Icon(
+                    replied ? Icons.reply : Icons.chevron_left,
+                    size: 18,
+                    color: replied ? const Color(0xff2e7d32) : Colors.grey,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
