@@ -354,4 +354,36 @@ class BasitAdminBackend {
       'read_at': DateTime.now().toUtc().toIso8601String(),
     }).eq('id', id);
   }
+
+  // ------------------------------------------------------------- chat (whatsapp style)
+  /// Live conversation rows for this branch, oldest first.
+  static Future<List<Map<String, dynamic>>> chatMessages({int limit = 400}) async {
+    final rows = await client
+        .from('chat_messages')
+        .select()
+        .order('created_at', ascending: false)
+        .limit(limit);
+    final list = rows
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList(growable: false);
+    return list.reversed.toList(growable: false);
+  }
+
+  static Future<void> sendChatMessage({
+    required String customerId,
+    required String body,
+  }) async {
+    await client.from('chat_messages').insert({
+      'branch_id': _branchId,
+      'customer_id': customerId,
+      'sender': 'admin',
+      'body': body,
+    });
+  }
+
+  static Future<void> markCustomerChatRead(String customerId) async {
+    await client.from('chat_messages').update({
+      'read_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('customer_id', customerId).eq('sender', 'customer').isFilter('read_at', null);
+  }
 }

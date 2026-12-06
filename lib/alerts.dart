@@ -89,13 +89,15 @@ class AdminAlerts {
     if (!BasitAdminBackend.hasStaffSession) return;
     try {
       final messages = await BasitAdminBackend.client
-          .from('support_messages')
-          .select('id')
+          .from('chat_messages')
+          .select('id, sender')
           .order('created_at', ascending: false)
           .limit(1);
       if (messages.isNotEmpty) {
-        final id = ((messages.first as Map)['id'] ?? '').toString();
-        if (_primed && id != _lastMessageId) {
+        final row = messages.first as Map;
+        final id = (row['id'] ?? '').toString();
+        final fromCustomer = row['sender']?.toString() == 'customer';
+        if (_primed && fromCustomer && id != _lastMessageId) {
           await notify(
             'رسالة جديدة من عميل',
             'في رسالة جديدة في تبويب الرسائل — افتح التطبيق للرد عليها.',
@@ -156,8 +158,10 @@ class AdminAlerts {
           .onPostgresChanges(
             event: PostgresChangeEvent.insert,
             schema: 'public',
-            table: 'support_messages',
+            table: 'chat_messages',
             callback: (payload) {
+              final record = payload.newRecord;
+              if (record['sender']?.toString() != 'customer') return;
               notify(
                 'رسالة جديدة من عميل',
                 'في رسالة جديدة في تبويب الرسائل — افتح التطبيق للرد عليها.',

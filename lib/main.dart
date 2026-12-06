@@ -288,10 +288,10 @@ class _DashboardState extends State<Dashboard> {
     if (!BasitAdminBackend.hasStaffSession) return;
     try {
       final res = await BasitAdminBackend.client
-          .from('support_messages')
+          .from('chat_messages')
           .select('id')
-          .eq('branch_id', BasitAdminBackend.branchId)
-          .isFilter('reply', null)
+          .eq('sender', 'customer')
+          .isFilter('read_at', null)
           .count(CountOption.exact);
       final count = res.count;
       if (mounted && count != unreadMessages) {
@@ -1559,7 +1559,7 @@ class MessagesPage extends StatefulWidget {
 class _MessagesPageState extends State<MessagesPage> {
   bool loading = true;
   String error = '';
-  List<Map<String, dynamic>> messages = [];
+  List<Map<String, dynamic>> rows = [];
 
   @override
   void initState() {
@@ -1581,157 +1581,53 @@ class _MessagesPageState extends State<MessagesPage> {
       return;
     }
     try {
-      messages = await BasitAdminBackend.supportMessages();
+      rows = await BasitAdminBackend.chatMessages();
     } catch (e) {
-      error = 'تعذر تحميل الرسائل: $e\n'
-          'لو الرسايل بتظهر بالغلط ده، شغّل سكريبت supabase/SUPPORT_MESSAGES_SETUP.md '
-          'في لوحة Supabase مرة واحدة.';
+      error = 'تعذر تحميل الرسائل: $e';
     } finally {
       if (mounted) setState(() => loading = false);
     }
   }
 
-  Future<void> openThread(Map<String, dynamic> message) async {
-    final id = message['id']?.toString() ?? '';
-    final alreadyReplied =
-        (message['reply']?.toString() ?? '').trim().isNotEmpty;
-    if ((message['read_at']?.toString() ?? '').isEmpty) {
-      try {
-        await BasitAdminBackend.markMessageRead(id);
-      } catch (_) {}
+  /// Groups the flat chat rows into one conversation per customer.
+  List<Map<String, dynamic>> _threads() {
+    final byCustomer = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      final id = row['customer_id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      byCustomer.putIfAbsent(id, () => []).add(row);
     }
-    if (!mounted) return;
-    final replyController =
-        TextEditingController(text: alreadyReplied ? message['reply'].toString() : '');
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            18, 14, 18, 18 + MediaQuery.of(sheetContext).viewInsets.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: const Color(0xffd12b2b),
-                  child: Text(
-                    (message['customer_name']?.toString().isNotEmpty ?? false)
-                        ? message['customer_name'].toString().substring(0, 1)
-                        : '؟',
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w900),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        message['customer_name']?.toString().isNotEmpty ?? false
-                            ? message['customer_name'].toString()
-                            : 'عميل',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w900, fontSize: 16),
-                      ),
-                      if ((message['customer_phone']?.toString() ?? '')
-                          .isNotEmpty)
-                        Text(message['customer_phone'].toString(),
-                            style: TextStyle(
-                                color: Colors.grey.shade600, fontSize: 12)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xfff5f1ec),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Text(message['body']?.toString() ?? ''),
-            ),
-            if ((message['image_path']?.toString() ?? '').isNotEmpty) ...[
-              const SizedBox(height: 8),
-              GestureDetector(
-                onTap: () {
-                  final url = message['image_path']?.toString() ?? '';
-                  if (url.startsWith('http')) {
-                    // Open in browser so the admin can zoom or share it.
-                    // (In-app zoom is not needed for support photos.)
-                  }
-                },
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    height: 180,
-                    width: double.infinity,
-                    child: catalogImage(message['image_path'].toString()),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'صورة من العميل',
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            TextField(
-              controller: replyController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: 'اكتب ردك للعميل هنا...',
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () async {
-                final reply = replyController.text.trim();
-                if (reply.isEmpty) return;
-                try {
-                  await BasitAdminBackend.replySupportMessage(id, reply);
-                  if (sheetContext.mounted) Navigator.pop(sheetContext);
-                  await load();
-                } catch (e) {
-                  ScaffoldMessenger.of(sheetContext).showSnackBar(
-                    SnackBar(content: Text('فشل إرسال الرد: $e')),
-                  );
-                }
-              },
-              icon: const Icon(Icons.send),
-              label: Text(alreadyReplied ? 'تعديل الرد' : 'إرسال الرد'),
-              style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50)),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (mounted) load();
+    final threads = <Map<String, dynamic>>[];
+    for (final entry in byCustomer.entries) {
+      final list = entry.value;
+      final last = list.last;
+      String name = '';
+      String phone = '';
+      for (final row in list) {
+        final n = (row['customer_name'] ?? '').toString();
+        final p = (row['customer_phone'] ?? '').toString();
+        if (name.isEmpty && n.isNotEmpty) name = n;
+        if (phone.isEmpty && p.isNotEmpty) phone = p;
+      }
+      threads.add({
+        'customer_id': entry.key,
+        'name': name,
+        'phone': phone,
+        'last': last,
+        'unread':
+            list.where((r) => r['sender'] == 'customer' && r['read_at'] == null).length,
+      });
+    }
+    threads.sort((a, b) => (a['last']['created_at'] ?? '')
+        .toString()
+        .compareTo((b['last']['created_at'] ?? '').toString()));
+    return threads.reversed.toList();
+  }
+
+  String _timeLabel(String iso) {
+    final t = DateTime.tryParse(iso)?.toLocal();
+    if (t == null) return '';
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -1739,7 +1635,7 @@ class _MessagesPageState extends State<MessagesPage> {
     if (loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (error.isNotEmpty && messages.isEmpty) {
+    if (error.isNotEmpty && rows.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -1758,33 +1654,44 @@ class _MessagesPageState extends State<MessagesPage> {
         ),
       );
     }
-    if (messages.isEmpty) {
+    final threads = _threads();
+    if (threads.isEmpty) {
       return const Center(child: Text('لا توجد رسائل من العملاء بعد'));
     }
     return RefreshIndicator(
       onRefresh: load,
       child: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: messages.length,
+        padding: const EdgeInsets.all(8),
+        itemCount: threads.length,
         itemBuilder: (context, index) {
-          final m = messages[index];
-          final name = m['customer_name']?.toString() ?? '';
-          final body = m['body']?.toString() ?? '';
-          final unread = (m['read_at']?.toString() ?? '').isEmpty;
-          final replied = (m['reply']?.toString() ?? '').trim().isNotEmpty;
+          final t = threads[index];
+          final last = t['last'] as Map<String, dynamic>;
+          final unread = t['unread'] as int;
+          final name = (t['name'] ?? '').toString();
           return Card(
-            margin: const EdgeInsets.only(bottom: 10),
+            margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: Colors.grey.shade200),
+            ),
             child: ListTile(
-              onTap: () => openThread(m),
+              onTap: () async {
+                await Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ChatThreadPage(
+                    customerId: t['customer_id'].toString(),
+                    name: name,
+                    phone: (t['phone'] ?? '').toString(),
+                  ),
+                ));
+                if (mounted) load();
+              },
               leading: CircleAvatar(
-                backgroundColor:
-                    unread ? const Color(0xffd12b2b) : const Color(0xfff3d9a4),
+                backgroundColor: const Color(0xffd12b2b),
                 child: Text(
                   name.isNotEmpty ? name.substring(0, 1) : '؟',
-                  style: TextStyle(
-                    color: unread ? Colors.white : Colors.black87,
-                    fontWeight: FontWeight.w900,
-                  ),
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w900),
                 ),
               ),
               title: Text(
@@ -1794,33 +1701,292 @@ class _MessagesPageState extends State<MessagesPage> {
                 style: const TextStyle(fontWeight: FontWeight.w900),
               ),
               subtitle: Text(
-                body,
+                (last['sender'] == 'admin' ? 'أنت: ' : '') +
+                    ((last['image_path'] ?? '').toString().isNotEmpty
+                        ? '📷 صورة'
+                        : (last['body'] ?? '').toString()),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               trailing: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (unread)
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: const BoxDecoration(
-                        color: Color(0xffd12b2b),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
+                  Text(_timeLabel((last['created_at'] ?? '').toString()),
+                      style: TextStyle(
+                          color: Colors.grey.shade600, fontSize: 11)),
                   const SizedBox(height: 4),
-                  Icon(
-                    replied ? Icons.reply : Icons.chevron_left,
-                    size: 18,
-                    color: replied ? const Color(0xff2e7d32) : Colors.grey,
-                  ),
+                  if (unread > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xffd12b2b),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text('$unread',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900)),
+                    ),
                 ],
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// WhatsApp-style conversation screen: bubbles, timestamps, images and a
+/// composer pinned to the bottom. Polls every 4 seconds while open.
+class ChatThreadPage extends StatefulWidget {
+  final String customerId;
+  final String name;
+  final String phone;
+  const ChatThreadPage({
+    super.key,
+    required this.customerId,
+    required this.name,
+    required this.phone,
+  });
+  @override
+  State<ChatThreadPage> createState() => _ChatThreadPageState();
+}
+
+class _ChatThreadPageState extends State<ChatThreadPage> {
+  List<Map<String, dynamic>> messages = [];
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  Timer? _poll;
+  bool sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh(markRead: true);
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh({bool markRead = false}) async {
+    try {
+      final list = await BasitAdminBackend.chatMessages();
+      final mine = list
+          .where((r) => r['customer_id']?.toString() == widget.customerId)
+          .toList();
+      if (!mounted) return;
+      setState(() => messages = mine);
+      _scrollToEnd();
+      if (markRead) {
+        try {
+          await BasitAdminBackend.markCustomerChatRead(widget.customerId);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || sending) return;
+    setState(() => sending = true);
+    _input.clear();
+    try {
+      await BasitAdminBackend.sendChatMessage(
+          customerId: widget.customerId, body: text);
+      await _refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فشل إرسال الرد: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  String _timeLabel(String iso) {
+    final t = DateTime.tryParse(iso)?.toLocal();
+    if (t == null) return '';
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  Widget _bubble(Map<String, dynamic> m) {
+    final fromAdmin = m['sender'] == 'admin';
+    final imagePath = (m['image_path'] ?? '').toString();
+    final time = _timeLabel((m['created_at'] ?? '').toString());
+    final bubble = Container(
+      constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * .75),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: fromAdmin ? const Color(0xffffe3e0) : Colors.white,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(16),
+          topRight: const Radius.circular(16),
+          bottomLeft: Radius.circular(fromAdmin ? 4 : 16),
+          bottomRight: Radius.circular(fromAdmin ? 16 : 4),
+        ),
+        boxShadow: const [
+          BoxShadow(color: Color(0x12000000), blurRadius: 6, offset: Offset(0, 1)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (imagePath.isNotEmpty) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 210,
+                height: 150,
+                child: catalogImage(imagePath),
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+          if ((m['body'] ?? '').toString().isNotEmpty)
+            Text(
+              m['body'].toString(),
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(fontSize: 14, height: 1.4),
+            ),
+          const SizedBox(height: 2),
+          Text(time,
+              style: TextStyle(color: Colors.grey.shade500, fontSize: 10)),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment:
+            fromAdmin ? MainAxisAlignment.start : MainAxisAlignment.end,
+        children: [bubble],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xffefe7dd),
+        appBar: AppBar(
+          backgroundColor: const Color(0xffd12b2b),
+          foregroundColor: Colors.white,
+          title: Row(
+            children: [
+              CircleAvatar(
+                radius: 17,
+                backgroundColor: Colors.white,
+                child: Text(
+                  widget.name.isNotEmpty ? widget.name.substring(0, 1) : '؟',
+                  style: const TextStyle(
+                      color: Color(0xffd12b2b),
+                      fontWeight: FontWeight.w900),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.name.isEmpty ? 'عميل' : widget.name,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w900)),
+                    if (widget.phone.isNotEmpty)
+                      Text(widget.phone,
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.white70)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.all(12),
+                itemCount: messages.length,
+                itemBuilder: (context, index) => _bubble(messages[index]),
+              ),
+            ),
+            Container(
+              color: Colors.white,
+              padding: EdgeInsets.only(
+                left: 10,
+                right: 10,
+                top: 8,
+                bottom: 8 + MediaQuery.of(context).viewInsets.bottom,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      textDirection: TextDirection.rtl,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        hintText: 'اكتب رسالة…',
+                        hintStyle: TextStyle(color: Colors.grey.shade500),
+                        filled: true,
+                        fillColor: const Color(0xfff5f1ec),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                      onSubmitted: (_) => _send(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleAvatar(
+                    radius: 23,
+                    backgroundColor: sending
+                        ? Colors.grey.shade400
+                        : const Color(0xffd12b2b),
+                    child: IconButton(
+                      icon: const Icon(Icons.send,
+                          color: Colors.white, size: 20),
+                      onPressed: sending ? null : _send,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
