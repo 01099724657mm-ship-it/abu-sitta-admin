@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:postgrest/postgrest.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend.dart';
@@ -261,16 +263,46 @@ class _DashboardState extends State<Dashboard> {
   bool loading = true;
   String message = '';
   Map<String, dynamic>? catalog;
+  int unreadMessages = 0;
+  Timer? _unreadTimer;
 
   @override
   void initState() {
     super.initState();
+    // Show the cached catalog instantly, then refresh from the server.
+    final cached = widget.prefs.getString('cached_catalog');
+    if (cached != null && cached.isNotEmpty) {
+      try {
+        catalog = jsonDecode(cached) as Map<String, dynamic>;
+        loading = false;
+      } catch (_) {}
+    }
     loadCatalog();
     AdminAlerts.start(widget.prefs);
+    _unreadTimer = Timer.periodic(
+        const Duration(seconds: 30), (_) => _fetchUnread());
+    _fetchUnread();
+  }
+
+  Future<void> _fetchUnread() async {
+    if (!BasitAdminBackend.hasStaffSession) return;
+    try {
+      final res = await BasitAdminBackend.client
+          .from('support_messages')
+          .select('id')
+          .eq('branch_id', BasitAdminBackend.branchId)
+          .isFilter('reply', null)
+          .count(CountOption.exact);
+      final count = res.count;
+      if (mounted && count != unreadMessages) {
+        setState(() => unreadMessages = count);
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _unreadTimer?.cancel();
     AdminAlerts.stop();
     super.dispose();
   }
@@ -289,6 +321,27 @@ class _DashboardState extends State<Dashboard> {
         );
         if (response is Map) {
           catalog = Map<String, dynamic>.from(response);
+          // The RPC identifies products by their database id; remap to the
+          // stable sku so edits update the existing row instead of saving
+          // an unwanted duplicate.
+          final rows = await BasitAdminBackend.client
+              .from('products')
+              .select('id, sku')
+              .eq('branch_id', BasitAdminBackend.branchId);
+          final idToSku = <String, String>{
+            for (final row in rows as List<dynamic>)
+              ((row as Map)['id'] ?? '').toString():
+                  (row['sku'] ?? '').toString(),
+          };
+          final products =
+              (catalog!['products'] as List<dynamic>? ?? const [])
+                  .whereType<Map>()
+                  .toList();
+          for (final item in products) {
+            final sku = idToSku[item['id']?.toString() ?? ''];
+            if (sku != null && sku.isNotEmpty) item['id'] = sku;
+          }
+          await widget.prefs.setString('cached_catalog', jsonEncode(catalog));
           message = 'تم تحميل البيانات الحقيقية من الخادم';
         } else {
           throw Exception('استجابة الكتالوج غير صالحة');
@@ -327,9 +380,9 @@ class _DashboardState extends State<Dashboard> {
         if (mounted) {
           setState(() {
             message = 'تم حفظ التعديلات وربطها بالبيانات الحقيقية.';
-            tab = 1;
           });
         }
+        await loadCatalog();
       } catch (e) {
         if (mounted) {
           setState(() {
@@ -541,6 +594,57 @@ class _DashboardState extends State<Dashboard> {
         child: loading
             ? const Center(child: CircularProgressIndicator())
             : pages[tab],
+      ),
+      bottomNavigationBar: NavigationBar(
+        height: 66,
+        selectedIndex: switch (tab) {
+          0 => 0,
+          1 => 1,
+          6 => 2,
+          7 => 3,
+          _ => 4,
+        },
+        onDestinationSelected: (index) {
+          if (index == 4) {
+            Scaffold.of(context).openDrawer();
+            return;
+          }
+          setState(() => tab = const [0, 1, 6, 7][index]);
+        },
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard),
+            label: 'الرئيسية',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: 'المنتجات',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long),
+            label: 'الطلبات',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: unreadMessages > 0,
+              label: Text('$unreadMessages'),
+              child: const Icon(Icons.chat_bubble_outline),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: unreadMessages > 0,
+              label: Text('$unreadMessages'),
+              child: const Icon(Icons.chat_bubble),
+            ),
+            label: 'الرسائل',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.menu),
+            label: 'المزيد',
+          ),
+        ],
       ),
     );
   }

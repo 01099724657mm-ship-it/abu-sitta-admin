@@ -99,36 +99,47 @@ class BasitAdminBackend {
       final name = product['category']?.toString().trim();
       if (name != null && name.isNotEmpty) categoryNames.add(name);
     }
-    for (final name in categoryNames) {
-      final slug = name
-          .toLowerCase()
-          .replaceAll(RegExp(r'\s+'), '-')
-          .replaceAll(RegExp(r'[^\w\u0600-\u06ff-]+'), '');
-      final existing = await client
+    if (categoryNames.isNotEmpty) {
+      final existingCategories = await client
           .from('categories')
-          .select('id')
-          .eq('branch_id', _branchId)
-          .eq('slug', slug)
-          .limit(1);
-      if (existing is List && existing.isNotEmpty) {
-        final row = existing.first as Map;
-        categoryIds[name] = row['id'].toString();
-        continue;
+          .select('id, slug')
+          .eq('branch_id', _branchId);
+      final bySlug = <String, String>{
+        for (final row in existingCategories as List<dynamic>)
+          ((row as Map)['slug'] ?? '').toString(): (row['id']).toString(),
+      };
+      final missing = <Map<String, dynamic>>[];
+      for (final name in categoryNames) {
+        final slug = name
+            .toLowerCase()
+            .replaceAll(RegExp(r'\s+'), '-')
+            .replaceAll(RegExp(r'[^\w\u0600-\u06ff-]+'), '');
+        final existingId = bySlug[slug];
+        if (existingId != null) {
+          categoryIds[name] = existingId;
+          continue;
+        }
+        missing.add({
+          'branch_id': _branchId,
+          'name': name,
+          'slug': slug,
+          'is_active': true,
+        });
       }
-      final inserted = await client
-          .from('categories')
-          .insert({
-            'branch_id': _branchId,
-            'name': name,
-            'slug': slug,
-            'is_active': true,
-          })
-          .select('id')
-          .single();
-      categoryIds[name] = (inserted as Map)['id'].toString();
+      if (missing.isNotEmpty) {
+        final inserted = await client
+            .from('categories')
+            .insert(missing)
+            .select('id, slug');
+        for (final row in inserted as List<dynamic>) {
+          categoryIds[((row as Map)['name'] ?? '').toString()] =
+              (row['id']).toString();
+        }
+      }
     }
 
     final activeSkus = <String>{};
+    final productRows = <Map<String, dynamic>>[];
     for (final product in products) {
       final catalogId = product['id']?.toString().trim();
       final name = product['name']?.toString().trim() ?? '';
@@ -158,21 +169,35 @@ class BasitAdminBackend {
       if (categoryIds[categoryName] != null) {
         values['category_id'] = categoryIds[categoryName];
       }
-      await client.from('products').upsert(values, onConflict: 'branch_id,sku');
+      productRows.add(values);
+    }
+    if (productRows.isNotEmpty) {
+      // One batched request instead of one request per product keeps
+      // saves fast.
+      await client
+          .from('products')
+          .upsert(productRows, onConflict: 'branch_id,sku');
     }
 
-    final existingProducts = await client
-        .from('products')
-        .select('sku')
-        .eq('branch_id', _branchId);
-    for (final row in existingProducts as List<dynamic>) {
-      final sku = (row as Map)['sku']?.toString();
-      if (sku != null && !activeSkus.contains(sku)) {
+    // Only mark removed products unavailable when the saved catalog
+    // actually lists products, so an empty or stale catalog can never
+    // wipe the whole store.
+    if (products.isNotEmpty) {
+      final existingProducts = await client
+          .from('products')
+          .select('sku')
+          .eq('branch_id', _branchId);
+      final removed = [
+        for (final row in existingProducts as List<dynamic>)
+          if (!activeSkus.contains(((row as Map)['sku'] ?? '').toString()))
+            ((row)['sku'] ?? '').toString(),
+      ];
+      if (removed.isNotEmpty) {
         await client
             .from('products')
             .update({'is_available': false})
             .eq('branch_id', _branchId)
-            .eq('sku', sku);
+            .inFilter('sku', removed);
       }
     }
 
@@ -181,32 +206,33 @@ class BasitAdminBackend {
             .whereType<Map>()
             .map((row) => Map<String, dynamic>.from(row))
             .toList(growable: false);
-    for (final offer in offers) {
-      final name = offer['name']?.toString().trim() ?? '';
-      if (name.isEmpty) continue;
-      final existing = await client
+    if (offers.isNotEmpty) {
+      final existingOffers = await client
           .from('store_offers')
-          .select('id')
-          .eq('branch_id', _branchId)
-          .eq('name', name)
-          .limit(1);
-      final values = <String, dynamic>{
-        'branch_id': _branchId,
-        'name': name,
-        'description': offer['desc']?.toString() ?? '',
-        'code': offer['code']?.toString() ?? '',
-        'sale_price': (offer['price'] as num?)?.toDouble() ?? 0,
-        'old_price': (offer['oldPrice'] as num?)?.toDouble() ?? 0,
-        'image_path': offer['image']?.toString() ?? '',
-        'is_active': true,
+          .select('id, name')
+          .eq('branch_id', _branchId);
+      final idsByName = <String, String>{
+        for (final row in existingOffers as List<dynamic>)
+          ((row as Map)['name'] ?? '').toString(): (row['id']).toString(),
       };
-      if (existing is List && existing.isNotEmpty) {
-        await client
-            .from('store_offers')
-            .update(values)
-            .eq('id', (existing.first as Map)['id']);
-      } else {
-        await client.from('store_offers').insert(values);
+      final upserts = <Map<String, dynamic>>[];
+      for (final offer in offers) {
+        final name = offer['name']?.toString().trim() ?? '';
+        if (name.isEmpty) continue;
+        upserts.add({
+          if (idsByName[name] != null) 'id': idsByName[name],
+          'branch_id': _branchId,
+          'name': name,
+          'description': offer['desc']?.toString() ?? '',
+          'code': offer['code']?.toString() ?? '',
+          'sale_price': (offer['price'] as num?)?.toDouble() ?? 0,
+          'old_price': (offer['oldPrice'] as num?)?.toDouble() ?? 0,
+          'image_path': offer['image']?.toString() ?? '',
+          'is_active': true,
+        });
+      }
+      if (upserts.isNotEmpty) {
+        await client.from('store_offers').upsert(upserts);
       }
     }
 
@@ -215,17 +241,33 @@ class BasitAdminBackend {
             .whereType<Map>()
             .map((row) => Map<String, dynamic>.from(row))
             .toList(growable: false);
-    for (final announcement in announcements) {
-      final title = announcement['title']?.toString().trim() ?? '';
-      if (title.isEmpty) continue;
-      await client.from('announcements').insert({
-        'branch_id': _branchId,
-        'title': title,
-        'body': announcement['body']?.toString() ?? '',
-        'target_url': announcement['postUrl']?.toString(),
-        'image_path': announcement['image']?.toString(),
-        'published_at': DateTime.now().toUtc().toIso8601String(),
-      });
+    if (announcements.isNotEmpty) {
+      // Skip titles that are already published so repeated saves never
+      // duplicate the news list.
+      final existing = await client
+          .from('announcements')
+          .select('title')
+          .eq('branch_id', _branchId);
+      final published = {
+        for (final row in existing as List<dynamic>)
+          ((row as Map)['title'] ?? '').toString().trim(),
+      };
+      final inserts = <Map<String, dynamic>>[];
+      for (final announcement in announcements) {
+        final title = announcement['title']?.toString().trim() ?? '';
+        if (title.isEmpty || published.contains(title)) continue;
+        inserts.add({
+          'branch_id': _branchId,
+          'title': title,
+          'body': announcement['body']?.toString() ?? '',
+          'target_url': announcement['postUrl']?.toString(),
+          'image_path': announcement['image']?.toString(),
+          'published_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+      if (inserts.isNotEmpty) {
+        await client.from('announcements').insert(inserts);
+      }
     }
   }
 
