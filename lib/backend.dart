@@ -98,41 +98,111 @@ class BasitAdminBackend {
       final name = product['category']?.toString().trim();
       if (name != null && name.isNotEmpty) categoryNames.add(name);
     }
-    if (categoryNames.isNotEmpty) {
-      final existingCategories = await client
-          .from('categories')
-          .select('id, slug')
-          .eq('branch_id', _branchId);
-      final bySlug = <String, String>{
-        for (final row in existingCategories as List<dynamic>)
-          ((row as Map)['slug'] ?? '').toString(): (row['id']).toString(),
-      };
-      final missing = <Map<String, dynamic>>[];
-      for (final name in categoryNames) {
-        final slug = name
-            .toLowerCase()
-            .replaceAll(RegExp(r'\s+'), '-')
-            .replaceAll(RegExp(r'[^\w\u0600-\u06ff-]+'), '');
-        final existingId = bySlug[slug];
-        if (existingId != null) {
-          categoryIds[name] = existingId;
-          continue;
+    // Sections come from the panel's own list (what the admin adds or
+    // deletes) and every product's section. Both directions are synced so a
+    // saved change in الأقسام really lands on the server.
+    final catalogCategories =
+        (catalog['categories'] as List<dynamic>? ?? const <dynamic>[])
+            .map((row) => row.toString().trim())
+            .where((name) => name.isNotEmpty && name != 'الكل')
+            .toList(growable: false);
+    final desiredCategories = <String>{
+      if (catalogCategories.isNotEmpty) ...catalogCategories else ...categoryNames,
+    };
+    desiredCategories.add('أخرى');
+    final existingCategories = await client
+        .from('categories')
+        .select('id, name, slug, is_active')
+        .eq('branch_id', _branchId);
+    final categoryRows = <Map<String, dynamic>>[
+      for (final row in existingCategories as List<dynamic>)
+        Map<String, dynamic>.from(row as Map),
+    ];
+    final categoryIdByName = <String, String>{};
+    final categoryIdBySlug = <String, String>{};
+    for (final row in categoryRows) {
+      final name = (row['name'] ?? '').toString().trim();
+      final id = (row['id'] ?? '').toString();
+      if (id.isEmpty) continue;
+      categoryIdByName[name] = id;
+      categoryIdBySlug[(row['slug'] ?? '').toString()] = id;
+    }
+    String slugFor(String name) => name
+        .toLowerCase()
+        .replaceAll(RegExp(r'\s+'), '-')
+        .replaceAll(RegExp(r'[^\w\u0600-\u06ff-]+'), '');
+
+    Future<String?> ensureCategory(String name) async {
+      final existingId = categoryIdByName[name] ?? categoryIdBySlug[slugFor(name)];
+      if (existingId != null && existingId.isNotEmpty) {
+        categoryIds[name] = existingId;
+        final row = categoryRows.firstWhere(
+          (item) => (item['id'] ?? '').toString() == existingId,
+          orElse: () => const <String, dynamic>{},
+        );
+        if (row.isNotEmpty && row['is_active'] == false) {
+          try {
+            await client
+                .from('categories')
+                .update({'is_active': true}).eq('id', existingId);
+          } catch (_) {}
         }
-        missing.add({
+        return existingId;
+      }
+      try {
+        final inserted = await client.from('categories').insert({
           'branch_id': _branchId,
           'name': name,
-          'slug': slug,
+          'slug': slugFor(name),
+          'is_active': true,
+        }).select('id').maybeSingle();
+        final id = (inserted?['id'] ?? '').toString();
+        if (id.isEmpty) return null;
+        categoryIdByName[name] = id;
+        categoryIdBySlug[slugFor(name)] = id;
+        categoryIds[name] = id;
+        categoryRows.add({
+          'id': id,
+          'name': name,
+          'slug': slugFor(name),
           'is_active': true,
         });
+        return id;
+      } catch (_) {
+        return null;
       }
-      if (missing.isNotEmpty) {
-        final inserted =
-            await client.from('categories').insert(missing).select('id, slug');
-        for (final row in inserted as List<dynamic>) {
-          categoryIds[((row as Map)['name'] ?? '').toString()] =
-              (row['id']).toString();
-        }
+    }
+
+    for (final name in desiredCategories) {
+      await ensureCategory(name);
+    }
+    final fallbackCategoryId = await ensureCategory('أخرى');
+
+    // A section deleted from the panel leaves the server too; its products
+    // move to "أخرى" so nothing disappears from the store by accident.
+    for (final row in categoryRows) {
+      final name = (row['name'] ?? '').toString().trim();
+      final id = (row['id'] ?? '').toString();
+      if (name.isEmpty || id.isEmpty) continue;
+      if (desiredCategories.contains(name)) continue;
+      if (fallbackCategoryId != null &&
+          fallbackCategoryId.isNotEmpty &&
+          fallbackCategoryId != id) {
+        try {
+          await client
+              .from('products')
+              .update({'category_id': fallbackCategoryId}).eq(
+                  'category_id', id);
+        } catch (_) {}
       }
+      try {
+        await client
+            .from('categories')
+            .update({'is_active': false}).eq('id', id);
+      } catch (_) {}
+      try {
+        await client.from('categories').delete().eq('id', id);
+      } catch (_) {}
     }
 
     final activeSkus = <String>{};
@@ -190,19 +260,23 @@ class BasitAdminBackend {
             ((row)['sku'] ?? '').toString(),
       ];
       if (removed.isNotEmpty) {
+        // Hide first (a hard delete can be blocked by row permissions and
+        // then silently remove nothing), then delete for real when allowed.
+        // Blanking the name also keeps deleted rows out of the admin list.
+        try {
+          await client
+              .from('products')
+              .update({'is_available': false, 'name': ''})
+              .eq('branch_id', _branchId)
+              .inFilter('sku', removed);
+        } catch (_) {}
         try {
           await client
               .from('products')
               .delete()
               .eq('branch_id', _branchId)
               .inFilter('sku', removed);
-        } catch (_) {
-          await client
-              .from('products')
-              .update({'is_available': false})
-              .eq('branch_id', _branchId)
-              .inFilter('sku', removed);
-        }
+        } catch (_) {}
       }
     }
 
@@ -238,6 +312,28 @@ class BasitAdminBackend {
       if (upserts.isNotEmpty) {
         await client.from('store_offers').upsert(upserts);
       }
+      // Offers removed from the panel are deleted (or hidden if the role may
+      // not delete) so the customer app stops showing them.
+      final activeOfferNames = {for (final offer in upserts) offer['name']};
+      final removedOfferIds = [
+        for (final row in existingOffers as List<dynamic>)
+          if (!activeOfferNames.contains(
+              ((row as Map)['name'] ?? '').toString().trim()))
+            (row['id']).toString(),
+      ];
+      if (removedOfferIds.isNotEmpty) {
+        try {
+          await client
+              .from('store_offers')
+              .update({'is_active': false}).inFilter('id', removedOfferIds);
+        } catch (_) {}
+        try {
+          await client
+              .from('store_offers')
+              .delete()
+              .inFilter('id', removedOfferIds);
+        } catch (_) {}
+      }
     }
 
     final announcements =
@@ -246,113 +342,131 @@ class BasitAdminBackend {
             .map((row) => Map<String, dynamic>.from(row))
             .toList(growable: false);
     if (announcements.isNotEmpty) {
-      // Skip titles that are already published so repeated saves never
-      // duplicate the news list.
-      final existing = await client
+      final now = DateTime.now().toUtc().toIso8601String();
+      final activeTitles = {
+        for (final announcement in announcements)
+          announcement['title']?.toString().trim() ?? '',
+      }..remove('');
+      final existingAnnouncementRows = await client
           .from('announcements')
-          .select('title')
+          .select('id, title')
           .eq('branch_id', _branchId);
-      final published = {
-        for (final row in existing as List<dynamic>)
-          ((row as Map)['title'] ?? '').toString().trim(),
-      };
+      final knownTitles = <String>{};
+      for (final row in existingAnnouncementRows as List<dynamic>) {
+        final map = Map<String, dynamic>.from(row as Map);
+        final id = (map['id'] ?? '').toString();
+        final title = (map['title'] ?? '').toString().trim();
+        if (id.isEmpty || title.isEmpty) continue;
+        knownTitles.add(title);
+        final source = announcements.firstWhere(
+          (a) => a['title']?.toString().trim() == title,
+          orElse: () => const <String, dynamic>{},
+        );
+        if (source.isEmpty) {
+          // Removed from the panel: push it into the far future so the store
+          // RPC stops listing it, then try a real delete when allowed.
+          try {
+            await client.from('announcements').update({
+              'published_at': '2100-01-01T00:00:00Z',
+            }).eq('id', id);
+          } catch (_) {}
+          try {
+            await client.from('announcements').delete().eq('id', id);
+          } catch (_) {}
+          continue;
+        }
+        await client.from('announcements').update({
+          'body': source['body']?.toString() ?? '',
+          'target_url': source['postUrl']?.toString(),
+          'image_path': source['image']?.toString(),
+          'published_at': now,
+        }).eq('id', id);
+      }
       final inserts = <Map<String, dynamic>>[];
       for (final announcement in announcements) {
         final title = announcement['title']?.toString().trim() ?? '';
-        if (title.isEmpty || published.contains(title)) continue;
+        if (title.isEmpty || knownTitles.contains(title)) continue;
         inserts.add({
           'branch_id': _branchId,
           'title': title,
           'body': announcement['body']?.toString() ?? '',
           'target_url': announcement['postUrl']?.toString(),
           'image_path': announcement['image']?.toString(),
-          'published_at': DateTime.now().toUtc().toIso8601String(),
+          'published_at': now,
         });
       }
       if (inserts.isNotEmpty) {
         await client.from('announcements').insert(inserts);
       }
-      // Updates and removals in the saved catalog are reflected on the
-      // server, not just new titles.
-      final existingAnnouncementRows = await client
-          .from('announcements')
-          .select('id, title')
-          .eq('branch_id', _branchId);
-      final activeTitles = {
-        for (final announcement in announcements)
-          announcement['title']?.toString().trim() ?? '',
-      };
-      for (final row in existingAnnouncementRows as List<dynamic>) {
-        final map = Map<String, dynamic>.from(row as Map);
-        final id = (map['id'] ?? '').toString();
-        final title = (map['title'] ?? '').toString().trim();
-        if (id.isEmpty) continue;
-        if (!activeTitles.contains(title)) {
-          await client.from('announcements').delete().eq('id', id);
-          continue;
-        }
-        final source = announcements.firstWhere(
-          (a) => a['title']?.toString().trim() == title,
-          orElse: () => const <String, dynamic>{},
-        );
-        if (source.isEmpty) continue;
-        await client.from('announcements').update({
-          'body': source['body']?.toString() ?? '',
-          'target_url': source['postUrl']?.toString(),
-          'image_path': source['image']?.toString(),
-        }).eq('id', id);
-      }
     }
 
-    // Coupons: upsert by code, remove the ones deleted from the catalog so
-    // discounts always match what the admin sees.
+    // Coupons: update the row that already has the code, insert new ones and
+    // hide the ones deleted from the panel. Using merge-upsert here fails on
+    // projects where the staff role may not update branch_id, and delete can
+    // be denied too, so every step has a safe fallback.
     final coupons = (catalog['coupons'] as List<dynamic>? ?? const <dynamic>[])
         .whereType<Map>()
         .map((row) => Map<String, dynamic>.from(row))
         .toList(growable: false);
     final existingCoupons = await client
         .from('coupons')
-        .select('id, code')
-        .eq('branch_id', _branchId);
-    final couponIdsByCode = <String, String>{
-      for (final row in existingCoupons as List<dynamic>)
-        ((row as Map)['code'] ?? '').toString().trim().toUpperCase():
-            (row['id']).toString(),
-    };
+        .select('id, code, is_active')
+        .eq('branch_id', _branchId)
+        .order('created_at', ascending: true);
+    final couponIdsByCode = <String, List<String>>{};
+    for (final row in existingCoupons as List<dynamic>) {
+      final code = ((row as Map)['code'] ?? '').toString().trim().toUpperCase();
+      if (code.isEmpty) continue;
+      couponIdsByCode.putIfAbsent(code, () => <String>[]).add(
+          (row['id']).toString());
+    }
+    final duplicateCouponIds = <String>[];
     final activeCouponCodes = <String>{};
     for (final coupon in coupons) {
       final code = (coupon['code'] ?? '').toString().trim().toUpperCase();
       if (code.isEmpty) continue;
       activeCouponCodes.add(code);
-      final values = <String, dynamic>{
-        'branch_id': _branchId,
-        'code': code,
-        'discount_percent':
-            (coupon['discountPercent'] as num?)?.toDouble() ?? 0,
-        'is_active': true,
-        if (couponIdsByCode[code] != null) 'id': couponIdsByCode[code],
-      };
+      final discount = (coupon['discountPercent'] as num?)?.toDouble() ?? 0;
+      final existingIds = couponIdsByCode[code];
       try {
-        await client.from('coupons').upsert(values);
+        if (existingIds != null && existingIds.isNotEmpty) {
+          await client.from('coupons').update({
+            'code': code,
+            'discount_percent': discount,
+            'is_active': true,
+          }).eq('id', existingIds.first);
+          // Old duplicate rows for the same code must not stay active.
+          if (existingIds.length > 1) {
+            duplicateCouponIds.addAll(existingIds.skip(1));
+          }
+        } else {
+          await client.from('coupons').insert({
+            'branch_id': _branchId,
+            'code': code,
+            'discount_percent': discount,
+            'is_active': true,
+          });
+        }
       } catch (_) {
-        values.remove('id');
-        await client.from('coupons').insert(values);
+        // Keep going: one bad coupon must not stop the rest from saving.
       }
     }
     final removedCouponIds = [
       for (final row in existingCoupons as List<dynamic>)
-        if (!activeCouponCodes
-            .contains(((row as Map)['code'] ?? '').toString().toUpperCase()))
+        if (!activeCouponCodes.contains(
+            ((row as Map)['code'] ?? '').toString().trim().toUpperCase()))
           (row['id']).toString(),
+      ...duplicateCouponIds,
     ];
     if (removedCouponIds.isNotEmpty) {
       try {
-        await client.from('coupons').delete().inFilter('id', removedCouponIds);
-      } catch (_) {
         await client
             .from('coupons')
             .update({'is_active': false}).inFilter('id', removedCouponIds);
-      }
+      } catch (_) {}
+      try {
+        await client.from('coupons').delete().inFilter('id', removedCouponIds);
+      } catch (_) {}
     }
 
     // Delivery settings: the fee goes to the active zone (the checkout reads
