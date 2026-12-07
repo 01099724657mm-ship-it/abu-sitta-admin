@@ -3,8 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class BasitAdminBackend {
   static const _url = String.fromEnvironment('SUPABASE_URL');
   static const _anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-  static const _defaultBranchId =
-      '11111111-1111-4111-8111-111111111111';
+  static const _defaultBranchId = '11111111-1111-4111-8111-111111111111';
   static String _branchId = _defaultBranchId;
 
   static bool get isConfigured =>
@@ -23,7 +22,8 @@ class BasitAdminBackend {
 
   static SupabaseClient get client => Supabase.instance.client;
   static String get branchId => _branchId;
-  static bool get hasStaffSession => client.auth.currentUser != null && _branchId.isNotEmpty;
+  static bool get hasStaffSession =>
+      client.auth.currentUser != null && _branchId.isNotEmpty;
 
   static Future<List<String>> signIn(String email, String password) async {
     if (!isConfigured) throw StateError('backend_not_configured');
@@ -59,8 +59,7 @@ class BasitAdminBackend {
         .toList(growable: false);
     if (roles.isEmpty) throw AuthException('staff_role_required');
     final branchRows = rows as List<dynamic>;
-    _branchId =
-        (branchRows.first as Map)['branch_id']?.toString() ?? '';
+    _branchId = (branchRows.first as Map)['branch_id']?.toString() ?? '';
     if (_branchId.isEmpty) throw AuthException('staff_branch_required');
     return roles;
   }
@@ -127,10 +126,8 @@ class BasitAdminBackend {
         });
       }
       if (missing.isNotEmpty) {
-        final inserted = await client
-            .from('categories')
-            .insert(missing)
-            .select('id, slug');
+        final inserted =
+            await client.from('categories').insert(missing).select('id, slug');
         for (final row in inserted as List<dynamic>) {
           categoryIds[((row as Map)['name'] ?? '').toString()] =
               (row['id']).toString();
@@ -209,11 +206,10 @@ class BasitAdminBackend {
       }
     }
 
-    final offers =
-        (catalog['offers'] as List<dynamic>? ?? const <dynamic>[])
-            .whereType<Map>()
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList(growable: false);
+    final offers = (catalog['offers'] as List<dynamic>? ?? const <dynamic>[])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
     if (offers.isNotEmpty) {
       final existingOffers = await client
           .from('store_offers')
@@ -276,7 +272,150 @@ class BasitAdminBackend {
       if (inserts.isNotEmpty) {
         await client.from('announcements').insert(inserts);
       }
+      // Updates and removals in the saved catalog are reflected on the
+      // server, not just new titles.
+      final existingAnnouncementRows = await client
+          .from('announcements')
+          .select('id, title')
+          .eq('branch_id', _branchId);
+      final activeTitles = {
+        for (final announcement in announcements)
+          announcement['title']?.toString().trim() ?? '',
+      };
+      for (final row in existingAnnouncementRows as List<dynamic>) {
+        final map = Map<String, dynamic>.from(row as Map);
+        final id = (map['id'] ?? '').toString();
+        final title = (map['title'] ?? '').toString().trim();
+        if (id.isEmpty) continue;
+        if (!activeTitles.contains(title)) {
+          await client.from('announcements').delete().eq('id', id);
+          continue;
+        }
+        final source = announcements.firstWhere(
+          (a) => a['title']?.toString().trim() == title,
+          orElse: () => const <String, dynamic>{},
+        );
+        if (source.isEmpty) continue;
+        await client.from('announcements').update({
+          'body': source['body']?.toString() ?? '',
+          'target_url': source['postUrl']?.toString(),
+          'image_path': source['image']?.toString(),
+        }).eq('id', id);
+      }
     }
+
+    // Coupons: upsert by code, remove the ones deleted from the catalog so
+    // discounts always match what the admin sees.
+    final coupons = (catalog['coupons'] as List<dynamic>? ?? const <dynamic>[])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
+    final existingCoupons = await client
+        .from('coupons')
+        .select('id, code')
+        .eq('branch_id', _branchId);
+    final couponIdsByCode = <String, String>{
+      for (final row in existingCoupons as List<dynamic>)
+        ((row as Map)['code'] ?? '').toString().trim().toUpperCase():
+            (row['id']).toString(),
+    };
+    final activeCouponCodes = <String>{};
+    for (final coupon in coupons) {
+      final code = (coupon['code'] ?? '').toString().trim().toUpperCase();
+      if (code.isEmpty) continue;
+      activeCouponCodes.add(code);
+      final values = <String, dynamic>{
+        'branch_id': _branchId,
+        'code': code,
+        'discount_percent':
+            (coupon['discountPercent'] as num?)?.toDouble() ?? 0,
+        'is_active': true,
+        if (couponIdsByCode[code] != null) 'id': couponIdsByCode[code],
+      };
+      try {
+        await client.from('coupons').upsert(values);
+      } catch (_) {
+        values.remove('id');
+        await client.from('coupons').insert(values);
+      }
+    }
+    final removedCouponIds = [
+      for (final row in existingCoupons as List<dynamic>)
+        if (!activeCouponCodes
+            .contains(((row as Map)['code'] ?? '').toString().toUpperCase()))
+          (row['id']).toString(),
+    ];
+    if (removedCouponIds.isNotEmpty) {
+      try {
+        await client.from('coupons').delete().inFilter('id', removedCouponIds);
+      } catch (_) {
+        await client
+            .from('coupons')
+            .update({'is_active': false}).inFilter('id', removedCouponIds);
+      }
+    }
+
+    // Delivery settings: the fee goes to the active zone (the checkout reads
+    // it from there) and the whole delivery panel is stored on
+    // store_settings so the customer app sees exactly what was saved.
+    final deliveryFee = (catalog['deliveryFee'] as num?)?.toDouble();
+    if (deliveryFee != null) {
+      try {
+        final zones = await client
+            .from('delivery_zones')
+            .select('id')
+            .eq('branch_id', _branchId)
+            .eq('is_active', true)
+            .limit(1);
+        if (zones.isNotEmpty) {
+          final zoneId = ((zones.first as Map)['id'] ?? '').toString();
+          if (zoneId.isNotEmpty) {
+            await client
+                .from('delivery_zones')
+                .update({'delivery_fee': deliveryFee}).eq('id', zoneId);
+          }
+        }
+      } catch (_) {
+        // Zone sync is best-effort; ordering still works with existing zones.
+      }
+    }
+    try {
+      final slots = (catalog['deliverySlots'] as List<dynamic>? ?? const [])
+          .map((slot) => slot.toString().trim())
+          .where((slot) => slot.isNotEmpty)
+          .toList(growable: false);
+      await client.from('store_settings').upsert({
+        'branch_id': _branchId,
+        'delivery_fee': deliveryFee,
+        'free_delivery_above':
+            (catalog['freeDeliveryAbove'] as num?)?.toDouble(),
+        'delivery_time': catalog['deliveryTime']?.toString(),
+        'delivery_slots': slots,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+    } catch (_) {
+      // Older projects without the delivery columns still get the fee above.
+    }
+  }
+
+  /// Pushes a notification to the customer's app (system notification +
+  /// in-app list). Best effort: silently ignored when the RPC is not
+  /// deployed yet.
+  static Future<void> notifyCustomer({
+    required String customerId,
+    required String title,
+    required String body,
+  }) async {
+    try {
+      await client.rpc(
+        'notify_customer',
+        params: {
+          'p_customer_id': customerId,
+          'p_title': title,
+          'p_body': body,
+        },
+      );
+    } catch (_) {}
   }
 
   static Future<List<Map<String, dynamic>>> jobApplications() async {
@@ -357,7 +496,8 @@ class BasitAdminBackend {
 
   // ------------------------------------------------------------- chat (whatsapp style)
   /// Live conversation rows for this branch, oldest first.
-  static Future<List<Map<String, dynamic>>> chatMessages({int limit = 400}) async {
+  static Future<List<Map<String, dynamic>>> chatMessages(
+      {int limit = 400}) async {
     final rows = await client
         .from('chat_messages')
         .select()
@@ -379,11 +519,21 @@ class BasitAdminBackend {
       'sender': 'admin',
       'body': body,
     });
+    await notifyCustomer(
+      customerId: customerId,
+      title: 'رد جديد من خدمة عملاء أبو سته',
+      body: body,
+    );
   }
 
   static Future<void> markCustomerChatRead(String customerId) async {
-    await client.from('chat_messages').update({
-      'read_at': DateTime.now().toUtc().toIso8601String(),
-    }).eq('customer_id', customerId).eq('sender', 'customer').isFilter('read_at', null);
+    await client
+        .from('chat_messages')
+        .update({
+          'read_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('customer_id', customerId)
+        .eq('sender', 'customer')
+        .isFilter('read_at', null);
   }
 }

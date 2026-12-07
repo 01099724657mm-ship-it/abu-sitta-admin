@@ -65,7 +65,8 @@ class AdminApp extends StatelessWidget {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: Color(0xffd12b2b), width: 1.6),
+              borderSide:
+                  const BorderSide(color: Color(0xffd12b2b), width: 1.6),
             ),
           ),
         ),
@@ -103,7 +104,8 @@ class _SessionGateState extends State<SessionGate> {
     try {
       authenticated = await BasitAdminBackend.restoreStaffSession();
     } catch (_) {
-      error = 'تعذر التحقق من جلسة الدخول. تحقق من اتصال الإنترنت وحاول مجدداً.';
+      error =
+          'تعذر التحقق من جلسة الدخول. تحقق من اتصال الإنترنت وحاول مجدداً.';
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -136,9 +138,7 @@ class _SessionGateState extends State<SessionGate> {
         ),
       );
     }
-    return authenticated
-        ? Dashboard(widget.prefs)
-        : LoginPage(widget.prefs);
+    return authenticated ? Dashboard(widget.prefs) : LoginPage(widget.prefs);
   }
 }
 
@@ -279,8 +279,8 @@ class _DashboardState extends State<Dashboard> {
     }
     loadCatalog();
     AdminAlerts.start(widget.prefs);
-    _unreadTimer = Timer.periodic(
-        const Duration(seconds: 30), (_) => _fetchUnread());
+    _unreadTimer =
+        Timer.periodic(const Duration(seconds: 30), (_) => _fetchUnread());
     _fetchUnread();
   }
 
@@ -310,8 +310,7 @@ class _DashboardState extends State<Dashboard> {
   Future<void> loadCatalog() async {
     setState(() => loading = true);
     try {
-      if (BasitAdminBackend.isConfigured &&
-          BasitAdminBackend.hasStaffSession) {
+      if (BasitAdminBackend.isConfigured && BasitAdminBackend.hasStaffSession) {
         if (BasitAdminBackend.branchId.isEmpty) {
           throw Exception('حساب الموظف غير مرتبط بفرع');
         }
@@ -326,10 +325,39 @@ class _DashboardState extends State<Dashboard> {
           );
           if (response is Map) live = Map<String, dynamic>.from(response);
         } catch (_) {}
+        // Delivery settings are read straight from the row the delivery page
+        // writes, so the values shown are always the ones customers receive.
+        try {
+          final settings = await BasitAdminBackend.client
+              .from('store_settings')
+              .select('delivery_fee, free_delivery_above, delivery_time, '
+                  'delivery_slots')
+              .eq('branch_id', BasitAdminBackend.branchId)
+              .maybeSingle();
+          if (settings != null) {
+            final row = settings as Map;
+            if (row['delivery_fee'] != null) {
+              live['deliveryFee'] = (row['delivery_fee'] as num).round();
+            }
+            if (row['free_delivery_above'] != null) {
+              live['freeDeliveryAbove'] =
+                  (row['free_delivery_above'] as num).round();
+            }
+            if (row['delivery_time'] != null) {
+              live['deliveryTime'] = row['delivery_time'].toString();
+            }
+            final savedSlots = row['delivery_slots'];
+            if (savedSlots is List) {
+              live['deliverySlots'] = [
+                for (final slot in savedSlots)
+                  if (slot.toString().trim().isNotEmpty) slot.toString().trim(),
+              ];
+            }
+          }
+        } catch (_) {}
         final rows = await BasitAdminBackend.client
             .from('products')
-            .select(
-                'sku, name, description, unit, sale_price, is_available, '
+            .select('sku, name, description, unit, sale_price, is_available, '
                 'is_featured, image, categories(name)')
             .eq('branch_id', BasitAdminBackend.branchId)
             .order('created_at', ascending: true);
@@ -364,13 +392,14 @@ class _DashboardState extends State<Dashboard> {
         return;
       }
       final response = await http
-          .get(Uri.parse('$catalogUrl?t=${DateTime.now().millisecondsSinceEpoch}'))
+          .get(Uri.parse(
+              '$catalogUrl?t=${DateTime.now().millisecondsSinceEpoch}'))
           .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) {
         throw Exception('HTTP ${response.statusCode}');
       }
-      catalog = jsonDecode(utf8.decode(response.bodyBytes))
-          as Map<String, dynamic>;
+      catalog =
+          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
       message = '';
     } catch (e) {
       message = 'تعذر تحميل بيانات المتجر: $e';
@@ -382,8 +411,7 @@ class _DashboardState extends State<Dashboard> {
   Future<void> publish() async {
     final data = catalog;
     if (data == null) return;
-    if (BasitAdminBackend.isConfigured &&
-        BasitAdminBackend.hasStaffSession) {
+    if (BasitAdminBackend.isConfigured && BasitAdminBackend.hasStaffSession) {
       setState(() {
         loading = true;
         message = 'جاري حفظ التعديلات في قاعدة البيانات...';
@@ -437,8 +465,8 @@ class _DashboardState extends State<Dashboard> {
       final sha = (jsonDecode(current.body) as Map<String, dynamic>)['sha'];
       data['version'] = ((data['version'] as num?)?.toInt() ?? 0) + 1;
       data['updatedAt'] = DateTime.now().toUtc().toIso8601String();
-      final contents = base64Encode(utf8.encode(
-          const JsonEncoder.withIndent('  ').convert(data)));
+      final contents = base64Encode(
+          utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
       final response = await http.put(
         Uri.parse(path),
         headers: {...headers, 'Content-Type': 'application/json'},
@@ -682,7 +710,8 @@ class OverviewPage extends StatelessWidget {
     final announcements = data?['announcements'] as List<dynamic>? ?? [];
     final coupons = data?['coupons'] as List<dynamic>? ?? [];
     final categories = data?['categories'] as List<dynamic>? ?? [];
-    final available = products.where((p) => (p as Map)['available'] != false).length;
+    final available =
+        products.where((p) => (p as Map)['available'] != false).length;
     final popular = products.where((p) => (p as Map)['popular'] == true).length;
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -715,7 +744,8 @@ class OverviewPage extends StatelessWidget {
           children: [
             Expanded(child: _stat(context, 'الأقسام', categories.length - 1)),
             Expanded(child: _stat(context, 'المواعيد', slots.length)),
-            Expanded(child: _stat(context, 'الرسوم', data?['deliveryFee'] ?? 0)),
+            Expanded(
+                child: _stat(context, 'الرسوم', data?['deliveryFee'] ?? 0)),
           ],
         ),
         const SizedBox(height: 16),
@@ -724,8 +754,8 @@ class OverviewPage extends StatelessWidget {
             leading: const CircleAvatar(child: Icon(Icons.storefront)),
             title: Text(data?['appName']?.toString() ?? 'أبو سته'),
             subtitle: Text(data?['location']?.toString() ?? 'العنوان غير متاح'),
-            trailing: IconButton(
-                onPressed: refresh, icon: const Icon(Icons.refresh)),
+            trailing:
+                IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
           ),
         ),
         const SizedBox(height: 12),
@@ -773,8 +803,8 @@ class _ProductsPageState extends State<ProductsPage> {
       {Map<String, dynamic>? product, int? index}) async {
     final name = TextEditingController(text: product?['name']?.toString());
     final desc = TextEditingController(text: product?['desc']?.toString());
-    final category =
-        TextEditingController(text: product?['category']?.toString() ?? 'دواجن');
+    final category = TextEditingController(
+        text: product?['category']?.toString() ?? 'دواجن');
     final unit =
         TextEditingController(text: product?['unit']?.toString() ?? 'كيلو');
     final price =
@@ -788,8 +818,8 @@ class _ProductsPageState extends State<ProductsPage> {
       builder: (sheetContext) => Directionality(
         textDirection: TextDirection.rtl,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16,
-              MediaQuery.of(sheetContext).viewInsets.bottom + 16),
+          padding: EdgeInsets.fromLTRB(
+              16, 16, 16, MediaQuery.of(sheetContext).viewInsets.bottom + 16),
           child: StatefulBuilder(
             builder: (context, update) => SingleChildScrollView(
               child: Column(
@@ -839,10 +869,10 @@ class _ProductsPageState extends State<ProductsPage> {
                       if (categoryName.isEmpty) return;
                       final items =
                           widget.catalog!['products'] as List<dynamic>;
-                      final categories = (widget.catalog!['categories']
-                              as List<dynamic>?)
-                          ?.toList() ??
-                          <dynamic>['الكل'];
+                      final categories =
+                          (widget.catalog!['categories'] as List<dynamic>?)
+                                  ?.toList() ??
+                              <dynamic>['الكل'];
                       if (!categories.contains(categoryName)) {
                         categories.add(categoryName);
                         widget.catalog!['categories'] = categories;
@@ -903,9 +933,7 @@ class _ProductsPageState extends State<ProductsPage> {
     final filtered = items.where((p) {
       final name = (p['name'] ?? '').toString();
       final cat = (p['category'] ?? '').toString();
-      final qOk = query.isEmpty ||
-          name.contains(query) ||
-          cat.contains(query);
+      final qOk = query.isEmpty || name.contains(query) || cat.contains(query);
       final cOk = categoryFilter == 'الكل' || cat == categoryFilter;
       return qOk && cOk;
     }).toList();
@@ -918,8 +946,8 @@ class _ProductsPageState extends State<ProductsPage> {
             onPressed: () => edit(context),
             icon: const Icon(Icons.add),
             label: const Text('إضافة منتج'),
-            style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48)),
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           ),
         ),
         Padding(
@@ -1028,7 +1056,8 @@ class OffersPage extends StatelessWidget {
     final name = TextEditingController(text: offer?['name']?.toString());
     final desc = TextEditingController(text: offer?['desc']?.toString());
     final code = TextEditingController(text: offer?['code']?.toString());
-    final price = TextEditingController(text: offer?['price']?.toString() ?? '0');
+    final price =
+        TextEditingController(text: offer?['price']?.toString() ?? '0');
     final oldPrice =
         TextEditingController(text: offer?['oldPrice']?.toString() ?? '0');
     final image = TextEditingController(text: offer?['image']?.toString());
@@ -1111,8 +1140,8 @@ class OffersPage extends StatelessWidget {
             onPressed: () => edit(context),
             icon: const Icon(Icons.add),
             label: const Text('إضافة عرض'),
-            style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48)),
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           ),
         ),
         Expanded(
@@ -1169,9 +1198,8 @@ class NewsPage extends StatelessWidget {
       builder: (dialogContext) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: Text(announcement == null
-              ? 'إضافة إشعار / منشور'
-              : 'تعديل الإشعار'),
+          title: Text(
+              announcement == null ? 'إضافة إشعار / منشور' : 'تعديل الإشعار'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1229,8 +1257,7 @@ class NewsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items =
-        catalog?['announcements'] as List<dynamic>? ?? <dynamic>[];
+    final items = catalog?['announcements'] as List<dynamic>? ?? <dynamic>[];
     return Column(
       children: [
         Padding(
@@ -1239,8 +1266,8 @@ class NewsPage extends StatelessWidget {
             onPressed: () => edit(context),
             icon: const Icon(Icons.add),
             label: const Text('إضافة إشعار أو منشور'),
-            style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48)),
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           ),
         ),
         Expanded(
@@ -1387,9 +1414,9 @@ class _JobApplicationsPageState extends State<JobApplicationsPage> {
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
                       onPressed: () {
-                        final phone =
-                            (item['phone'] ?? '').toString().replaceAll(
-                                RegExp(r'[^0-9+]'), '');
+                        final phone = (item['phone'] ?? '')
+                            .toString()
+                            .replaceAll(RegExp(r'[^0-9+]'), '');
                         if (phone.isNotEmpty) {
                           // Opens the dialer with the applicant's number.
                           // (Calling from the admin app keeps it personal.)
@@ -1447,12 +1474,11 @@ class _FacebookPageState extends State<FacebookPage> {
     var pageName = '';
     if (ok) {
       try {
-        final res = await http.get(Uri.parse(
-            'https://graph.facebook.com/v21.0/me?fields=name'
-            '&access_token=${token.text.trim()}'));
+        final res = await http
+            .get(Uri.parse('https://graph.facebook.com/v21.0/me?fields=name'
+                '&access_token=${token.text.trim()}'));
         if (res.statusCode == 200) {
-          pageName =
-              ((jsonDecode(res.body) as Map)['name'] ?? '').toString();
+          pageName = ((jsonDecode(res.body) as Map)['name'] ?? '').toString();
         } else {
           pageName = 'المفتاح مرفوض من فيسبوك (${res.statusCode})';
         }
@@ -1572,8 +1598,7 @@ class _MessagesPageState extends State<MessagesPage> {
       loading = true;
       error = '';
     });
-    if (!BasitAdminBackend.isConfigured ||
-        !BasitAdminBackend.hasStaffSession) {
+    if (!BasitAdminBackend.isConfigured || !BasitAdminBackend.hasStaffSession) {
       setState(() {
         loading = false;
         error = 'الرسائل تحتاج تسجيل دخول موظف مربوط بخدمة Supabase.';
@@ -1614,8 +1639,9 @@ class _MessagesPageState extends State<MessagesPage> {
         'name': name,
         'phone': phone,
         'last': last,
-        'unread':
-            list.where((r) => r['sender'] == 'customer' && r['read_at'] == null).length,
+        'unread': list
+            .where((r) => r['sender'] == 'customer' && r['read_at'] == null)
+            .length,
       });
     }
     threads.sort((a, b) => (a['last']['created_at'] ?? '')
@@ -1713,8 +1739,8 @@ class _MessagesPageState extends State<MessagesPage> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(_timeLabel((last['created_at'] ?? '').toString()),
-                      style: TextStyle(
-                          color: Colors.grey.shade600, fontSize: 11)),
+                      style:
+                          TextStyle(color: Colors.grey.shade600, fontSize: 11)),
                   const SizedBox(height: 4),
                   if (unread > 0)
                     Container(
@@ -1803,6 +1829,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     try {
       await BasitAdminBackend.sendChatMessage(
           customerId: widget.customerId, body: text);
+      // Reach the customer even when the chat is closed: this row becomes a
+      // system notification in the customer app.
+      await BasitAdminBackend.notifyCustomer(
+        customerId: widget.customerId,
+        title: 'رد جديد من أبو سته',
+        body: text,
+      );
       await _refresh();
     } catch (e) {
       if (mounted) {
@@ -1838,8 +1871,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final imagePath = (m['image_path'] ?? '').toString();
     final time = _timeLabel((m['created_at'] ?? '').toString());
     final bubble = Container(
-      constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * .75),
+      constraints:
+          BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .75),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: fromAdmin ? const Color(0xffffe3e0) : Colors.white,
@@ -1850,7 +1883,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           bottomRight: Radius.circular(fromAdmin ? 16 : 4),
         ),
         boxShadow: const [
-          BoxShadow(color: Color(0x12000000), blurRadius: 6, offset: Offset(0, 1)),
+          BoxShadow(
+              color: Color(0x12000000), blurRadius: 6, offset: Offset(0, 1)),
         ],
       ),
       child: Column(
@@ -1907,8 +1941,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 child: Text(
                   widget.name.isNotEmpty ? widget.name.substring(0, 1) : '؟',
                   style: const TextStyle(
-                      color: Color(0xffd12b2b),
-                      fontWeight: FontWeight.w900),
+                      color: Color(0xffd12b2b), fontWeight: FontWeight.w900),
                 ),
               ),
               const SizedBox(width: 10),
@@ -1977,8 +2010,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                         ? Colors.grey.shade400
                         : const Color(0xffd12b2b),
                     child: IconButton(
-                      icon: const Icon(Icons.send,
-                          color: Colors.white, size: 20),
+                      icon:
+                          const Icon(Icons.send, color: Colors.white, size: 20),
                       onPressed: sending ? null : _send,
                     ),
                   ),
@@ -1999,8 +2032,8 @@ class DeliveryPage extends StatelessWidget {
 
   Future<void> editText(BuildContext context, String key, String title,
       {bool numeric = false}) async {
-    final controller = TextEditingController(
-        text: catalog?[key]?.toString() ?? '');
+    final controller =
+        TextEditingController(text: catalog?[key]?.toString() ?? '');
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => Directionality(
@@ -2108,19 +2141,27 @@ class DeliveryPage extends StatelessWidget {
           Card(
             child: Column(
               children: [
-                _setting(context, 'وقت العمل / التوصيل',
+                _setting(
+                    context,
+                    'وقت العمل / التوصيل',
                     catalog?['deliveryTime']?.toString() ?? '',
                     () => editText(context, 'deliveryTime', 'وقت التوصيل')),
-                _setting(context, 'رسوم التوصيل',
+                _setting(
+                    context,
+                    'رسوم التوصيل',
                     '${catalog?['deliveryFee'] ?? 0} ج.م',
                     () => editText(context, 'deliveryFee', 'رسوم التوصيل',
                         numeric: true)),
-                _setting(context, 'توصيل مجاني فوق',
+                _setting(
+                    context,
+                    'توصيل مجاني فوق',
                     '${catalog?['freeDeliveryAbove'] ?? 0} ج.م',
-                    () => editText(context, 'freeDeliveryAbove',
-                        'حد التوصيل المجاني',
+                    () => editText(
+                        context, 'freeDeliveryAbove', 'حد التوصيل المجاني',
                         numeric: true)),
-                _setting(context, 'مواعيد وصول المندوب',
+                _setting(
+                    context,
+                    'مواعيد وصول المندوب',
                     '${(catalog?['deliverySlots'] as List<dynamic>? ?? []).length} مواعيد',
                     () => editSlots(context)),
               ],
@@ -2130,8 +2171,8 @@ class DeliveryPage extends StatelessWidget {
       );
 }
 
-Widget _setting(
-        BuildContext context, String title, String subtitle, VoidCallback tap) =>
+Widget _setting(BuildContext context, String title, String subtitle,
+        VoidCallback tap) =>
     ListTile(
       leading: const Icon(Icons.edit_outlined),
       title: Text(title),
@@ -2181,14 +2222,14 @@ class SettingsPage extends StatelessWidget {
   final Future<void> Function() publish;
   final String message;
   final ValueChanged<String> setMessage;
-  const SettingsPage(
-      this.secureStore, this.catalog, this.publish, this.message, this.setMessage,
+  const SettingsPage(this.secureStore, this.catalog, this.publish, this.message,
+      this.setMessage,
       {super.key});
 
   Future<void> editCatalogText(
       BuildContext context, String key, String title) async {
-    final controller = TextEditingController(
-        text: catalog?[key]?.toString() ?? '');
+    final controller =
+        TextEditingController(text: catalog?[key]?.toString() ?? '');
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => Directionality(
@@ -2269,8 +2310,7 @@ class SettingsPage extends StatelessWidget {
                   leading: const Icon(Icons.phone_outlined),
                   title: const Text('رقم واتساب / الهاتف'),
                   subtitle: Text(catalog?['phone']?.toString() ?? ''),
-                  onTap: () =>
-                      editCatalogText(context, 'phone', 'رقم المحل'),
+                  onTap: () => editCatalogText(context, 'phone', 'رقم المحل'),
                 ),
                 ListTile(
                   leading: const Icon(Icons.location_on_outlined),
@@ -2283,8 +2323,8 @@ class SettingsPage extends StatelessWidget {
                   leading: const Icon(Icons.facebook),
                   title: const Text('رابط فيسبوك'),
                   subtitle: Text(catalog?['facebookUrl']?.toString() ?? ''),
-                  onTap: () => editCatalogText(
-                      context, 'facebookUrl', 'رابط فيسبوك'),
+                  onTap: () =>
+                      editCatalogText(context, 'facebookUrl', 'رابط فيسبوك'),
                 ),
               ],
             ),
@@ -2393,7 +2433,6 @@ Future<bool> _confirmDelete(BuildContext context) async =>
     ) ??
     false;
 
-
 /* ------------------------------------------------------------------ */
 /* Orders management                                                   */
 /* ------------------------------------------------------------------ */
@@ -2420,8 +2459,7 @@ class _OrdersPageState extends State<OrdersPage> {
       loading = true;
       message = '';
     });
-    if (!BasitAdminBackend.isConfigured ||
-        !BasitAdminBackend.hasStaffSession) {
+    if (!BasitAdminBackend.isConfigured || !BasitAdminBackend.hasStaffSession) {
       setState(() {
         loading = false;
         message =
@@ -2431,6 +2469,17 @@ class _OrdersPageState extends State<OrdersPage> {
     }
     try {
       orders = await BasitAdminBackend.orders();
+      // Orders rows only carry customer_id; names and phones come from the
+      // support chat history.
+      final chats = await BasitAdminBackend.chatMessages(limit: 400);
+      for (final m in chats) {
+        final cid = m['customer_id']?.toString() ?? '';
+        if (cid.isEmpty || _customerInfo.containsKey(cid)) continue;
+        _customerInfo[cid] = {
+          'name': (m['customer_name'] ?? '').toString(),
+          'phone': (m['customer_phone'] ?? '').toString(),
+        };
+      }
     } catch (e) {
       message = 'تعذر تحميل الطلبات: $e';
     } finally {
@@ -2438,14 +2487,33 @@ class _OrdersPageState extends State<OrdersPage> {
     }
   }
 
-  Future<void> changeStatus(String orderId, String status) async {
+  final Map<String, Map<String, String>> _customerInfo = {};
+
+  String _customerNameFor(String customerId) =>
+      _customerInfo[customerId]?['name'] ?? '';
+
+  String _customerPhoneFor(String customerId) =>
+      _customerInfo[customerId]?['phone'] ?? '';
+
+  Future<void> changeStatus(
+    String orderId,
+    String status, {
+    String? customerId,
+  }) async {
     try {
       await BasitAdminBackend.setOrderStatus(orderId, status, '');
+      if (customerId != null && customerId.isNotEmpty) {
+        await BasitAdminBackend.notifyCustomer(
+          customerId: customerId,
+          title: 'تحديث حالة طلبك في أبو سته',
+          body: 'حالة طلبك الآن: ${_statusLabel(status)}',
+        );
+      }
       await load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('فشل تحديث الحالة: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('فشل تحديث الحالة: $e')));
       }
     }
   }
@@ -2476,8 +2544,13 @@ class _OrdersPageState extends State<OrdersPage> {
           final id = o['id']?.toString() ?? '';
           final status = o['status']?.toString() ?? 'received';
           final total = o['total'] ?? o['total_amount'] ?? 0;
-          final customer = o['customer_name']?.toString() ?? '';
-          final phone = o['customer_phone']?.toString() ?? '';
+          final customer = (o['customer_name']?.toString() ?? '').isNotEmpty
+              ? o['customer_name'].toString()
+              : _customerNameFor(o['customer_id']?.toString() ?? '');
+          final phone = (o['customer_phone']?.toString() ?? '').isNotEmpty
+              ? o['customer_phone'].toString()
+              : _customerPhoneFor(o['customer_id']?.toString() ?? '');
+          final customerId = o['customer_id']?.toString() ?? '';
           final createdAt = o['created_at']?.toString() ?? '';
           return Card(
             margin: const EdgeInsets.only(bottom: 10),
@@ -2509,7 +2582,11 @@ class _OrdersPageState extends State<OrdersPage> {
                           ])
                             ActionChip(
                               label: Text(_statusLabel(s)),
-                              onPressed: () => changeStatus(id, s),
+                              onPressed: () => changeStatus(
+                                id,
+                                s,
+                                customerId: customerId,
+                              ),
                             ),
                         ],
                       ),
@@ -2620,13 +2697,12 @@ class _CategoriesPageState extends State<CategoriesPage> {
             itemCount: cats.length,
             itemBuilder: (context, index) {
               final c = cats[index];
-              final count = products
-                  .where((p) => (p as Map)['category'] == c)
-                  .length;
+              final count =
+                  products.where((p) => (p as Map)['category'] == c).length;
               return Card(
                 child: ListTile(
-                  leading: const CircleAvatar(
-                      child: Icon(Icons.category_outlined)),
+                  leading:
+                      const CircleAvatar(child: Icon(Icons.category_outlined)),
                   title: Text(c),
                   subtitle: Text('$count منتج'),
                   trailing: IconButton(
@@ -2699,8 +2775,7 @@ class _CouponsPageState extends State<CouponsPage> {
                     as List<dynamic>;
                 final value = <String, dynamic>{
                   'code': code.text.trim().toUpperCase(),
-                  'discountPercent':
-                      int.tryParse(discount.text.trim()) ?? 0,
+                  'discountPercent': int.tryParse(discount.text.trim()) ?? 0,
                   'label': label.text.trim(),
                 };
                 if (index == null) {
