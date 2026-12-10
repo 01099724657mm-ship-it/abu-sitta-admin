@@ -38,7 +38,11 @@ jobs:
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: abu-sitta-admin
-          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Publish APK to releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="admin-apk-$(date +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" build/app/outputs/flutter-apk/app-release.apk \
+            --title "Abu Setta Admin APK $TAG" \
+            --notes "نسخة أدمن أبو سته ${GITHUB_SHA::7}"
