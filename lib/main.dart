@@ -264,6 +264,7 @@ class _DashboardState extends State<Dashboard> {
   String message = '';
   Map<String, dynamic>? catalog;
   int unreadMessages = 0;
+  int pendingOrders = 0;
   Timer? _unreadTimer;
 
   @override
@@ -296,6 +297,17 @@ class _DashboardState extends State<Dashboard> {
       final count = res.count;
       if (mounted && count != unreadMessages) {
         setState(() => unreadMessages = count);
+      }
+    } catch (_) {}
+    try {
+      final res = await BasitAdminBackend.client
+          .from('orders')
+          .select('id')
+          .eq('status', 'received')
+          .count(CountOption.exact);
+      final count = res.count;
+      if (mounted && count != pendingOrders) {
+        setState(() => pendingOrders = count);
       }
     } catch (_) {}
   }
@@ -668,9 +680,17 @@ class _DashboardState extends State<Dashboard> {
             selectedIcon: Icon(Icons.inventory_2),
             label: 'المنتجات',
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: pendingOrders > 0,
+              label: Text('$pendingOrders'),
+              child: const Icon(Icons.receipt_long_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: pendingOrders > 0,
+              label: Text('$pendingOrders'),
+              child: const Icon(Icons.receipt_long),
+            ),
             label: 'الطلبات',
           ),
           NavigationDestination(
@@ -745,7 +765,8 @@ class OverviewPage extends StatelessWidget {
             Expanded(child: _stat(context, 'الأقسام', categories.length - 1)),
             Expanded(child: _stat(context, 'المواعيد', slots.length)),
             Expanded(
-                child: _stat(context, 'الرسوم', data?['deliveryFee'] ?? 0)),
+                child: _stat(context, 'الرسوم',
+                    '${(data?['deliveryFee'] as num?)?.toDouble() ?? 0} ج.م')),
           ],
         ),
         const SizedBox(height: 16),
@@ -758,20 +779,11 @@ class OverviewPage extends StatelessWidget {
                 IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
           ),
         ),
-        const SizedBox(height: 12),
-        const Card(
-          child: Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'الطلبات تُحفظ في التطبيق oficial حالياً. لتفعيل إدارة الطلبات في هذه اللوحة، فعّل Supabase وأرسل طلبات الخادم من تطبيق المستخدم.',
-            ),
-          ),
-        ),
       ],
     );
   }
 
-  Widget _stat(BuildContext context, String label, int value) => Card(
+  Widget _stat(BuildContext context, String label, Object value) => Card(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
           child: Column(
@@ -2445,30 +2457,48 @@ class OrdersPage extends StatefulWidget {
 
 class _OrdersPageState extends State<OrdersPage> {
   bool loading = true;
+  bool _loadedOnce = false;
   String message = '';
   List<Map<String, dynamic>> orders = [];
+  Timer? _timer;
+  final Set<String> _knownIds = {};
 
   @override
   void initState() {
     super.initState();
     load();
+    // New orders land here on their own; the admin never has to refresh.
+    _timer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => load(silent: true),
+    );
   }
 
-  Future<void> load() async {
-    setState(() {
-      loading = true;
-      message = '';
-    });
-    if (!BasitAdminBackend.isConfigured || !BasitAdminBackend.hasStaffSession) {
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> load({bool silent = false}) async {
+    if (!silent) {
       setState(() {
-        loading = false;
-        message =
-            'الطلبات تحتاج ربط خدمة Supabase (تسجيل دخول موظف). currently orders are saved locally in the customer app.';
+        loading = true;
+        message = '';
       });
+    }
+    if (!BasitAdminBackend.isConfigured || !BasitAdminBackend.hasStaffSession) {
+      if (!silent) {
+        setState(() {
+          loading = false;
+          message =
+              'الطلبات تحتاج ربط خدمة Supabase (تسجيل دخول موظف). currently orders are saved locally in the customer app.';
+        });
+      }
       return;
     }
     try {
-      orders = await BasitAdminBackend.orders();
+      final rows = await BasitAdminBackend.orders();
       // Orders rows only carry customer_id; names and phones come from the
       // support chat history.
       final chats = await BasitAdminBackend.chatMessages(limit: 400);
@@ -2480,10 +2510,48 @@ class _OrdersPageState extends State<OrdersPage> {
           'phone': (m['customer_phone'] ?? '').toString(),
         };
       }
+      // Alert on orders that arrived while the page is open.
+      final fresh = <Map<String, dynamic>>[];
+      for (final o in rows) {
+        final id = o['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        if (_loadedOnce && !_knownIds.contains(id)) fresh.add(o);
+        _knownIds.add(id);
+      }
+      for (final o in fresh) {
+        final name = (o['customer_name']?.toString() ?? '').isNotEmpty
+            ? o['customer_name'].toString()
+            : _customerNameFor(o['customer_id']?.toString() ?? '');
+        final total = o['total'] ?? o['total_amount'] ?? 0;
+        await AdminAlerts.notify(
+          'طلب جديد من ${name.isEmpty ? 'عميل' : name}',
+          'إجمالي $total ج.م — افتح تبويب الطلبات لقبوله.',
+          channelId: 'admin_orders',
+          channelName: 'الطلبات الجديدة',
+          id: DateTime.now().millisecondsSinceEpoch % 100000,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        orders = rows;
+        loading = false;
+        _loadedOnce = true;
+      });
+      if (fresh.isNotEmpty && mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text('وصل ${fresh.length} طلب جديد — جهز للاستلام'),
+            duration: const Duration(seconds: 4),
+          ));
+      }
     } catch (e) {
-      message = 'تعذر تحميل الطلبات: $e';
-    } finally {
-      if (mounted) setState(() => loading = false);
+      if (!silent && mounted) {
+        setState(() {
+          loading = false;
+          message = 'تعذر تحميل الطلبات: $e';
+        });
+      }
     }
   }
 
@@ -2509,12 +2577,33 @@ class _OrdersPageState extends State<OrdersPage> {
           body: 'حالة طلبك الآن: ${_statusLabel(status)}',
         );
       }
-      await load();
+      await load(silent: true);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('فشل تحديث الحالة: $e')));
       }
+    }
+  }
+
+  Color _statusColor(String s) {
+    switch (s) {
+      case 'received':
+        return const Color(0xFFB8860B);
+      case 'accepted':
+        return const Color(0xFF1B7E3C);
+      case 'preparing':
+        return const Color(0xFFC96A10);
+      case 'ready':
+        return const Color(0xFF6A3FB5);
+      case 'out_for_delivery':
+        return const Color(0xFF1565C0);
+      case 'delivered':
+        return const Color(0xFF1B7E3C);
+      case 'cancelled':
+        return const Color(0xFFC00A10);
+      default:
+        return Colors.grey;
     }
   }
 
@@ -2532,71 +2621,234 @@ class _OrdersPageState extends State<OrdersPage> {
       );
     }
     if (orders.isEmpty) {
-      return const Center(child: Text('لا توجد طلبات بعد'));
+      return RefreshIndicator(
+        onRefresh: () => load(),
+        child: ListView(
+          children: const [
+            SizedBox(height: 200),
+            Center(child: Text('لا توجد طلبات بعد')),
+          ],
+        ),
+      );
     }
+    final pending = orders.where((o) => (o['status'] ?? 'received').toString() == 'received').length;
     return RefreshIndicator(
-      onRefresh: load,
-      child: ListView.builder(
+      onRefresh: () => load(),
+      child: ListView(
         padding: const EdgeInsets.all(12),
-        itemCount: orders.length,
-        itemBuilder: (context, index) {
-          final o = orders[index];
-          final id = o['id']?.toString() ?? '';
-          final status = o['status']?.toString() ?? 'received';
-          final total = o['total'] ?? o['total_amount'] ?? 0;
-          final customer = (o['customer_name']?.toString() ?? '').isNotEmpty
-              ? o['customer_name'].toString()
-              : _customerNameFor(o['customer_id']?.toString() ?? '');
-          final phone = (o['customer_phone']?.toString() ?? '').isNotEmpty
-              ? o['customer_phone'].toString()
-              : _customerPhoneFor(o['customer_id']?.toString() ?? '');
-          final customerId = o['customer_id']?.toString() ?? '';
-          final createdAt = o['created_at']?.toString() ?? '';
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ExpansionTile(
-              title: Text(
-                customer.isEmpty ? 'طلب #$id' : customer,
-                style: const TextStyle(fontWeight: FontWeight.w900),
+        children: [
+          if (pending > 0)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xffb01212), Color(0xff7c0d0d)],
+                ),
+                borderRadius: BorderRadius.circular(16),
               ),
-              subtitle: Text('$status · $total ج.م'),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (phone.isNotEmpty) Text('الهاتف: $phone'),
-                      if (createdAt.isNotEmpty) Text('التاريخ: $createdAt'),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final s in const [
-                            'accepted',
-                            'preparing',
-                            'ready',
-                            'out_for_delivery',
-                            'delivered',
-                            'cancelled'
-                          ])
-                            ActionChip(
-                              label: Text(_statusLabel(s)),
-                              onPressed: () => changeStatus(
-                                id,
-                                s,
-                                customerId: customerId,
-                              ),
-                            ),
-                        ],
+              child: Row(
+                children: [
+                  const Icon(Icons.notification_important,
+                      color: Colors.white),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'عندك $pending طلب مستني القبول',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
                       ),
-                    ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (final o in orders) _orderCard(o),
+        ],
+      ),
+    );
+  }
+
+  Widget _orderCard(Map<String, dynamic> o) {
+    final id = o['id']?.toString() ?? '';
+    final status = o['status']?.toString() ?? 'received';
+    final total = o['total'] ?? o['total_amount'] ?? 0;
+    final customer = (o['customer_name']?.toString() ?? '').isNotEmpty
+        ? o['customer_name'].toString()
+        : _customerNameFor(o['customer_id']?.toString() ?? '');
+    final phone = (o['customer_phone']?.toString() ?? '').isNotEmpty
+        ? o['customer_phone'].toString()
+        : _customerPhoneFor(o['customer_id']?.toString() ?? '');
+    final customerId = o['customer_id']?.toString() ?? '';
+    final createdAt = o['created_at']?.toString() ?? '';
+    final items = (o['order_items'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((i) =>
+            '${i['name'] ?? i['product'] ?? ''} × ${i['qty'] ?? i['count'] ?? 1}')
+        .join(' · ');
+    final address = (o['address'] ?? o['customer_address'] ?? '').toString();
+    final isNew = status == 'received';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: isNew ? 4 : 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: isNew ? const Color(0xffb01212) : Colors.black12,
+          width: isNew ? 1.4 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _statusColor(status).withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _statusLabel(status),
+                    style: TextStyle(
+                      color: _statusColor(status),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
+                Text('#$id',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 14)),
+                const Spacer(),
+                Text('$total ج.م',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                      color: isNew
+                          ? const Color(0xffb01212)
+                          : Colors.black87,
+                    )),
               ],
             ),
-          );
-        },
+            const SizedBox(height: 8),
+            if (customer.isNotEmpty)
+              Row(
+                children: [
+                  const Icon(Icons.person_outline, size: 17),
+                  const SizedBox(width: 5),
+                  Expanded(child: Text(customer)),
+                ],
+              ),
+            if (phone.isNotEmpty)
+              Row(
+                children: [
+                  const Icon(Icons.phone_outlined, size: 17),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: SelectableText(phone,
+                        style: const TextStyle(fontSize: 13)),
+                  ),
+                ],
+              ),
+            if (address.isNotEmpty)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.location_on_outlined, size: 17),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(address,
+                        style: const TextStyle(fontSize: 12.5)),
+                  ),
+                ],
+              ),
+            if (createdAt.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text('التاريخ: $createdAt',
+                    style: const TextStyle(
+                        fontSize: 11, color: Colors.black45)),
+              ),
+            if (items.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(items,
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ],
+            const SizedBox(height: 10),
+            if (isNew)
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xff1b7e3c),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () => changeStatus(
+                        id,
+                        'accepted',
+                        customerId: customerId,
+                      ),
+                      icon: const Icon(Icons.check_circle_outline, size: 18),
+                      label: const Text('قبول الطلب',
+                          style: TextStyle(fontWeight: FontWeight.w900)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xffc00a10),
+                      side: const BorderSide(color: Color(0xffc00a10)),
+                    ),
+                    onPressed: () => changeStatus(
+                      id,
+                      'cancelled',
+                      customerId: customerId,
+                    ),
+                    child: const Text('رفض'),
+                  ),
+                ],
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final s in const [
+                    'accepted',
+                    'preparing',
+                    'ready',
+                    'out_for_delivery',
+                    'delivered',
+                    'cancelled'
+                  ])
+                    if (s != status)
+                      ActionChip(
+                        label: Text(_statusLabel(s),
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                color: _statusColor(s),
+                                fontWeight: FontWeight.w800)),
+                        onPressed: () => changeStatus(
+                          id,
+                          s,
+                          customerId: customerId,
+                        ),
+                      ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -2622,10 +2874,6 @@ class _OrdersPageState extends State<OrdersPage> {
     }
   }
 }
-
-/* ------------------------------------------------------------------ */
-/* Categories management                                              */
-/* ------------------------------------------------------------------ */
 
 class CategoriesPage extends StatefulWidget {
   final Map<String, dynamic>? catalog;
