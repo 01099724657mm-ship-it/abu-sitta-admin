@@ -2621,22 +2621,99 @@ class _OrdersPageState extends State<OrdersPage> {
     String status, {
     String? customerId,
   }) async {
+    // Cancelling an order that was already accepted requires a reason
+    // (server rejects empty notes with 'cancellation_reason_required').
+    var note = '';
+    if (status == 'cancelled') {
+      final reason = await _askCancellationReason();
+      if (reason == null) return; // admin backed out
+      note = reason;
+    }
     try {
-      await BasitAdminBackend.setOrderStatus(orderId, status, '');
+      await BasitAdminBackend.setOrderStatus(orderId, status, note);
       if (customerId != null && customerId.isNotEmpty) {
         await BasitAdminBackend.notifyCustomer(
           customerId: customerId,
           title: 'تحديث حالة طلبك في أبو سته',
-          body: 'حالة طلبك الآن: ${_statusLabel(status)}',
+          body: status == 'cancelled'
+              ? 'تم إلغاء الطلب. السبب: $note'
+              : 'حالة طلبك الآن: ${_statusLabel(status)}',
         );
       }
       await load(silent: true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('فشل تحديث الحالة: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('فشل تحديث الحالة: ${_friendlyError(e)}')));
       }
     }
+  }
+
+  /// The store only allows one step at a time; showing the rest only
+  /// produces 'invalid_status_transition_or_role' errors.
+  static const Map<String, List<String>> _allowedTransitions = {
+    'received': ['accepted', 'cancelled'],
+    'accepted': ['preparing', 'cancelled'],
+    'preparing': ['ready', 'cancelled'],
+    'awaiting_price_approval': ['cancelled'],
+    'ready': ['out_for_delivery', 'cancelled'],
+    'out_for_delivery': ['delivered'],
+    'delivered': [],
+    'cancelled': [],
+  };
+
+  String _friendlyError(Object e) {
+    final raw = e.toString();
+    if (raw.contains('cancellation_reason_required')) {
+      return 'اكتب سبب الإلغاء الأول';
+    }
+    if (raw.contains('invalid_status_transition_or_role')) {
+      return 'الطلب عدّى للحالة دي بالفعل أو الترتيب مش صح';
+    }
+    if (raw.contains('order_can_no_longer_be_cancelled')) {
+      return 'الطلب خرج للتوصيل — مش ممكن يلغي دلوقتي';
+    }
+    if (raw.contains('order_stock_reservation_mismatch')) {
+      return 'فيه فرق في أوزان الطلب — راجع تبويب الأوزان الأول';
+    }
+    if (raw.contains('order_not_found')) return 'الطلب مش موجود';
+    if (raw.contains('JWT') || raw.contains('auth')) {
+      return 'جلسة الحساب خلصت — سجّل دخول تاني';
+    }
+    return raw.length > 120 ? '${raw.substring(0, 120)}…' : raw;
+  }
+
+  Future<String?> _askCancellationReason() async {
+    final controller = TextEditingController(text: 'تم الإلغاء بطلب من المتجر');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('إلغاء الطلب'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'سبب الإلغاء (بيوصل للعميل)',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('رجوع'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('إلغاء الطلب'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return null;
+    return controller.text.trim();
   }
 
   Color _statusColor(String s) {
@@ -2877,27 +2954,20 @@ class _OrdersPageState extends State<OrdersPage> {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  for (final s in const [
-                    'accepted',
-                    'preparing',
-                    'ready',
-                    'out_for_delivery',
-                    'delivered',
-                    'cancelled'
-                  ])
-                    if (s != status)
-                      ActionChip(
-                        label: Text(_statusLabel(s),
-                            style: TextStyle(
-                                fontSize: 11.5,
-                                color: _statusColor(s),
-                                fontWeight: FontWeight.w800)),
-                        onPressed: () => changeStatus(
-                          id,
-                          s,
-                          customerId: customerId,
-                        ),
+                  for (final s in _allowedTransitions[status] ??
+                      const <String>['cancelled'])
+                    ActionChip(
+                      label: Text(_statusLabel(s),
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              color: _statusColor(s),
+                              fontWeight: FontWeight.w800)),
+                      onPressed: () => changeStatus(
+                        id,
+                        s,
+                        customerId: customerId,
                       ),
+                    ),
                 ],
               ),
           ],
