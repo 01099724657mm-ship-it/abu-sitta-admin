@@ -34,7 +34,7 @@ class BasitAdminBackend {
   static Future<bool> restoreStaffSession() async {
     if (!isConfigured || client.auth.currentUser == null) return false;
     try {
-      await _loadStaffRoles();
+      await _loadStaffRoles().timeout(const Duration(seconds: 15));
       return true;
     } on AuthException catch (error) {
       if (error.message == 'staff_role_required') {
@@ -52,7 +52,8 @@ class BasitAdminBackend {
         .from('staff_members')
         .select('role, branch_id, is_active')
         .eq('user_id', user.id)
-        .eq('is_active', true);
+        .eq('is_active', true)
+        .timeout(const Duration(seconds: 15));
     final roles = rows
         .map((row) => (row as Map)['role']?.toString())
         .whereType<String>()

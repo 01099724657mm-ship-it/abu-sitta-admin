@@ -154,9 +154,17 @@ class _SessionGateState extends State<SessionGate> {
       loading = true;
       error = '';
     });
+    debugPrint('ADMIN: restoreSession start');
     try {
-      authenticated = await BasitAdminBackend.restoreStaffSession();
+      authenticated = await BasitAdminBackend.restoreStaffSession()
+          .timeout(const Duration(seconds: 20));
+      debugPrint('ADMIN: restoreSession done -> authenticated=$authenticated');
+    } on TimeoutException {
+      debugPrint('ADMIN: restoreSession TIMEOUT');
+      error =
+          'الاتصال بالخادم بطيء جداً. تحقق من الإنترنت وحاول مجدداً.';
     } catch (_) {
+      debugPrint('ADMIN: restoreSession error: $_');
       error =
           'تعذر التحقق من جلسة الدخول. تحقق من اتصال الإنترنت وحاول مجدداً.';
     } finally {
@@ -184,6 +192,17 @@ class _SessionGateState extends State<SessionGate> {
                 FilledButton(
                   onPressed: restoreSession,
                   child: const Text('إعادة المحاولة'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () async {
+                    try {
+                      await BasitAdminBackend.signOut()
+                          .timeout(const Duration(seconds: 10));
+                    } catch (_) {}
+                    restoreSession();
+                  },
+                  child: const Text('تسجيل الخروج والمحاولة من جديد'),
                 ),
               ],
             ),
@@ -373,6 +392,7 @@ class _DashboardState extends State<Dashboard> {
   }
 
   Future<void> loadCatalog() async {
+    debugPrint('ADMIN: loadCatalog start');
     setState(() => loading = true);
     try {
       if (BasitAdminBackend.isConfigured && BasitAdminBackend.hasStaffSession) {
@@ -384,21 +404,28 @@ class _DashboardState extends State<Dashboard> {
         // stay visible and re-publishable in the admin list.
         Map<String, dynamic> live = <String, dynamic>{};
         try {
+          debugPrint('ADMIN: loadCatalog rpc start');
           final response = await BasitAdminBackend.client.rpc(
             'get_public_catalog',
             params: {'p_branch_id': BasitAdminBackend.branchId},
-          );
+          ).timeout(const Duration(seconds: 15));
+          debugPrint('ADMIN: loadCatalog rpc ok');
           if (response is Map) live = Map<String, dynamic>.from(response);
-        } catch (_) {}
+        } catch (_) {
+          debugPrint('ADMIN: loadCatalog rpc failed: $_');
+        }
         // Delivery settings are read straight from the row the delivery page
         // writes, so the values shown are always the ones customers receive.
         try {
+          debugPrint('ADMIN: loadCatalog settings start');
           final settings = await BasitAdminBackend.client
               .from('store_settings')
               .select('delivery_fee, free_delivery_above, delivery_time, '
                   'delivery_slots')
               .eq('branch_id', BasitAdminBackend.branchId)
-              .maybeSingle();
+              .maybeSingle()
+              .timeout(const Duration(seconds: 15));
+          debugPrint('ADMIN: loadCatalog settings ok');
           if (settings != null) {
             final row = settings as Map;
             if (row['delivery_fee'] != null) {
@@ -425,7 +452,9 @@ class _DashboardState extends State<Dashboard> {
             .select('sku, name, description, unit, sale_price, is_available, '
                 'is_featured, image, categories(name)')
             .eq('branch_id', BasitAdminBackend.branchId)
-            .order('created_at', ascending: true);
+            .order('created_at', ascending: true)
+            .timeout(const Duration(seconds: 15));
+        debugPrint('ADMIN: loadCatalog products ok (${rows.length})');
         final products = <Map<String, dynamic>>[];
         for (final row in rows as List<dynamic>) {
           final map = Map<String, dynamic>.from(row as Map);
@@ -454,6 +483,7 @@ class _DashboardState extends State<Dashboard> {
         catalog = live;
         await widget.prefs.setString('cached_catalog', jsonEncode(catalog));
         message = 'تم تحميل البيانات الحقيقية من الخادم';
+        debugPrint('ADMIN: loadCatalog DONE (${products.length} products)');
         return;
       }
       final response = await http
@@ -467,8 +497,10 @@ class _DashboardState extends State<Dashboard> {
           jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
       message = '';
     } catch (e) {
+      debugPrint('ADMIN: loadCatalog FAILED: $e');
       message = 'تعذر تحميل بيانات المتجر: $e';
     } finally {
+      debugPrint('ADMIN: loadCatalog finally -> loading=false');
       if (mounted) setState(() => loading = false);
     }
   }
