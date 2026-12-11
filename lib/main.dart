@@ -19,7 +19,60 @@ const imagePickerChannel = MethodChannel('abu_sitta_admin/images');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await BasitAdminBackend.initialize();
+  // Release hardening: never show the grey error box to the store admin.
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+  };
+  ErrorWidget.builder = (details) => const _FriendlyErrorScreen();
   runApp(AdminApp(await SharedPreferences.getInstance()));
+}
+
+/// Shown instead of the grey error box when a widget fails to build.
+class _FriendlyErrorScreen extends StatelessWidget {
+  const _FriendlyErrorScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Material(
+      color: Color(0xFF0F0808),
+      child: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline_rounded,
+                    color: Color(0xFFD93A3F), size: 52),
+                SizedBox(height: 18),
+                Text(
+                  'حصل خطأ غير متوقع',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFF6EFE7),
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'اقفل الصفحة دي وارجع افتح التطبيق تاني.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 13,
+                    height: 1.5,
+                    color: Color(0xFFBBAFA4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class AdminApp extends StatelessWidget {

@@ -343,10 +343,6 @@ class BasitAdminBackend {
             .toList(growable: false);
     if (announcements.isNotEmpty) {
       final now = DateTime.now().toUtc().toIso8601String();
-      final activeTitles = {
-        for (final announcement in announcements)
-          announcement['title']?.toString().trim() ?? '',
-      }..remove('');
       final existingAnnouncementRows = await client
           .from('announcements')
           .select('id, title')
