@@ -1720,7 +1720,7 @@ class _DriversPageState extends State<DriversPage> {
                           ),
                         const SizedBox(width: 8),
                         FilledButton.icon(
-                          onPressed: isBusy ? null : () => review(id, true),
+                          onPressed: isBusy ? null : () => review(id, pending),
                           style: FilledButton.styleFrom(
                             backgroundColor: pending
                                 ? const Color(0xff1b7a3d)
