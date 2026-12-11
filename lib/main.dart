@@ -597,6 +597,7 @@ class _DashboardState extends State<Dashboard> {
       MessagesPage(),
       FacebookPage(),
       JobApplicationsPage(),
+      DriversPage(),
       DeliveryPage(catalog, publish),
       SettingsPage(secureStore, catalog, publish, message, (text) {
         setState(() => message = text);
@@ -613,6 +614,7 @@ class _DashboardState extends State<Dashboard> {
       'الرسائل',
       'فيسبوك',
       'الوظائف',
+      'المندوبين',
       'التوصيل',
       'الإعدادات',
     ];
@@ -627,6 +629,7 @@ class _DashboardState extends State<Dashboard> {
       Icons.chat_bubble_outline,
       Icons.facebook_outlined,
       Icons.work_outline,
+      Icons.local_shipping_outlined,
       Icons.delivery_dining_outlined,
       Icons.settings_outlined,
     ];
@@ -1523,6 +1526,220 @@ class _JobApplicationsPageState extends State<JobApplicationsPage> {
                       label: const Text('اتصال'),
                     ),
                   ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class DriversPage extends StatefulWidget {
+  const DriversPage({super.key});
+  @override
+  State<DriversPage> createState() => _DriversPageState();
+}
+
+class _DriversPageState extends State<DriversPage> {
+  bool loading = true;
+  String error = '';
+  List<Map<String, dynamic>> applications = [];
+  final Set<String> busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      applications = await BasitAdminBackend.driverApplications();
+    } catch (e) {
+      error = 'تعذر تحميل المندوبين: $e';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> review(String id, bool approve) async {
+    setState(() => busy.add(id));
+    try {
+      await BasitAdminBackend.reviewDriver(id, approve);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(approve
+              ? 'تم قبول المندوب — حسابه بقى نشط في تطبيق المندوب.'
+              : 'تم رفض الطلب.'),
+          backgroundColor:
+              approve ? const Color(0xff1b7a3d) : const Color(0xffb01212),
+        ));
+      }
+      await load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تعذر تنفيذ الطلب: $e'),
+          backgroundColor: const Color(0xffb01212),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => busy.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Center(child: CircularProgressIndicator());
+    if (error.isNotEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(error, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: load, child: const Text('إعادة المحاولة')),
+          ],
+        ),
+      );
+    }
+    if (applications.isEmpty) {
+      return const Center(
+        child: Text(
+            'مفيش طلبات مندوبين. المندوب يسجل من تطبيق «مندوب أبو سته» وطلبه هيظهر هنا.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.black54, height: 1.6)),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: load,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: applications.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final item = applications[index];
+          final id = (item['id'] ?? '').toString();
+          final status = (item['status'] ?? '').toString();
+          final created = (item['created_at'] ?? '').toString();
+          final when = created.length >= 16
+              ? created.substring(0, 16).replaceFirst('T', ' ')
+              : created;
+          final isBusy = busy.contains(id);
+          final pending = status == 'pending';
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.local_shipping_outlined,
+                          color: Color(0xffb01212)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          (item['full_name'] ?? '').toString().isEmpty
+                              ? 'مندوب جديد'
+                              : item['full_name'].toString(),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900, fontSize: 15),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: status == 'approved'
+                              ? const Color(0xff1b7a3d).withValues(alpha: .15)
+                              : status == 'rejected'
+                                  ? const Color(0xffb01212)
+                                      .withValues(alpha: .12)
+                                  : const Color(0xffd4a03a)
+                                      .withValues(alpha: .2),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          status == 'approved'
+                              ? 'مندوب نشط'
+                              : status == 'rejected'
+                                  ? 'مرفوض'
+                                  : 'في انتظار الموافقة',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: status == 'approved'
+                                ? const Color(0xff1b7a3d)
+                                : status == 'rejected'
+                                    ? const Color(0xffb01212)
+                                    : const Color(0xff8a6420),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    const Icon(Icons.phone_outlined,
+                        size: 16, color: Colors.black54),
+                    const SizedBox(width: 6),
+                    SelectableText((item['phone'] ?? '').toString(),
+                        style: const TextStyle(fontSize: 13)),
+                    const SizedBox(width: 14),
+                    Icon(Icons.email_outlined, size: 16, color: Colors.black54),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: SelectableText((item['user_id'] ?? '').toString(),
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.black45)),
+                    ),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text('طلب بتاريخ $when',
+                      style:
+                          const TextStyle(color: Colors.black45, fontSize: 11)),
+                  if (pending || status == 'approved') ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (pending)
+                          TextButton.icon(
+                            onPressed: isBusy ? null : () => review(id, false),
+                            icon: const Icon(Icons.close, size: 18),
+                            label: const Text('رفض'),
+                            style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xffb01212)),
+                          ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: isBusy ? null : () => review(id, true),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: pending
+                                ? const Color(0xff1b7a3d)
+                                : const Color(0xffb01212),
+                          ),
+                          icon: Icon(
+                              pending
+                                  ? Icons.check_circle_outline
+                                  : Icons.block,
+                              size: 17),
+                          label: Text(
+                              pending
+                                  ? 'قبول المندوب'
+                                  : 'إيقاف الحساب',
+                              style: const TextStyle(fontSize: 13)),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

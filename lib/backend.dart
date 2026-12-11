@@ -541,6 +541,32 @@ class BasitAdminBackend {
         .toList(growable: false);
   }
 
+  /// Driver join requests (pending first, newest first).
+  static Future<List<Map<String, dynamic>>> driverApplications() async {
+    final rows = await client
+        .from('driver_applications')
+        .select()
+        .eq('branch_id', _branchId)
+        .order('status', ascending: true)
+        .order('created_at', ascending: false)
+        .limit(100);
+    return rows
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList(growable: false);
+  }
+
+  /// Approves or rejects a driver application. Approval activates the
+  /// account as a delivery staff member; rejection deactivates it.
+  static Future<void> reviewDriver(String applicationId, bool approve) async {
+    await client.rpc(
+      'driver_review',
+      params: {
+        'p_application_id': applicationId,
+        'p_approve': approve,
+      },
+    );
+  }
+
   static Future<List<Map<String, dynamic>>> orders() async {
     final rows = await client
         .from('orders')
