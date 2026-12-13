@@ -38,7 +38,6 @@ class PushNotifications {
     } catch (_) {
       // Permission refused: pushes just will not display; keep going.
     }
-    await _ensureChannel();
     FirebaseMessaging.onMessage.listen((message) {
       _show(
         (message.notification?.title ?? '').trim(),
@@ -51,7 +50,7 @@ class PushNotifications {
     } catch (_) {
       // Bad/placeholder app id or offline: pushes stay off, app works.
     }
-    FirebaseMessaging.onTokenRefresh.listen((token) {
+    messaging.onTokenRefresh.listen((token) {
       _lastToken = token;
       syncToken(role);
     });
@@ -83,19 +82,6 @@ class PushNotifications {
     }
   }
 
-  static Future<void> _ensureChannel() async {
-    try {
-      final plugin = FlutterLocalNotificationsPlugin();
-      final android = plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      await android?.createChannel(const AndroidNotificationChannel(
-        _channelId,
-        _channelName,
-        description: 'تحديثات الطلبات والرسائل',
-        importance: Importance.max,
-      ));
-    } catch (_) {}
-  }
 
   static Future<void> _show(String title, String body) async {
     if (title.isEmpty && body.isEmpty) return;
