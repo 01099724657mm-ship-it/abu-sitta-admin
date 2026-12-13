@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'fcm.dart';
 
 class BasitAdminBackend {
   static const _url = String.fromEnvironment('SUPABASE_URL');
@@ -18,6 +22,12 @@ class BasitAdminBackend {
         authFlowType: AuthFlowType.pkce,
       ),
     );
+    // FCM push notifications (app id filled after Firebase registration).
+    unawaited(PushNotifications.initialize(
+      role: 'admin',
+      apiKey: 'AIzaSyAnhLvUAO9MoErZFHvYKuqTKNZ3A9BZ3cs',
+      appId: '1:483919556951:android:PENDING_FIREBASE_REGISTRATION',
+    ));
   }
 
   static SupabaseClient get client => Supabase.instance.client;
