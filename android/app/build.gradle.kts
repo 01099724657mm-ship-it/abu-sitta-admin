@@ -42,6 +42,13 @@ android {
         }
     }
 
+    lint {
+        // Flutter plugins' generated Java can crash AGP lint (JavaDocParser);
+        // release lint adds nothing for these apps.
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         release {
             signingConfig = if (keystorePropertiesFile.exists())
