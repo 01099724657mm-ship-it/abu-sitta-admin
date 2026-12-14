@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -24,7 +25,14 @@ Future<void> main() async {
     FlutterError.presentError(details);
   };
   ErrorWidget.builder = (details) => const _FriendlyErrorScreen();
-  runApp(AdminApp(await SharedPreferences.getInstance()));
+  await SentryFlutter.init(
+    (options) {
+      options.dsn = 'https://13d44c88dc6eaaf6a395976e51d07ab0@o4512597450227712.ingest.us.sentry.io/4512597482471424';
+      options.environment = 'production';
+      options.tracesSampleRate = 0.1;
+    },
+    appRunner: () async => runApp(AdminApp(await SharedPreferences.getInstance())),
+  );
 }
 
 /// Shown instead of the grey error box when a widget fails to build.
