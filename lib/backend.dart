@@ -26,7 +26,7 @@ class BasitAdminBackend {
     unawaited(PushNotifications.initialize(
       role: 'admin',
       apiKey: 'AIzaSyAnhLvUAO9MoErZFHvYKuqTKNZ3A9BZ3cs',
-      appId: '1:483919556951:android:PENDING_FIREBASE_REGISTRATION',
+      appId: '1:483919556951:android:f0d29b00971f2cbe610e12',
     ));
   }
 
