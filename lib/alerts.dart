@@ -62,7 +62,7 @@ class AdminAlerts {
       );
     } catch (_) {}
   }
-
+}
 
 /// Polls the Facebook Graph API for new page notifications using the page
 /// token saved from the Facebook tab.
