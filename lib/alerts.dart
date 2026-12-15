@@ -5,15 +5,13 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'backend.dart';
 
-/// Local alerts for the admin app: new customer support messages and new
-/// orders reach the store instantly through Supabase realtime, with a
-/// short poll as a fallback when the realtime socket drops. Facebook page
-/// activity (comments, mentions, likes) is polled once a minute via the
-/// Graph API when the admin saves a page token.
+/// Local alert helpers for the admin app. Order, chat and driver
+/// application alerts arrive through Firebase push (server triggers), so
+/// the only local poller left here is the Facebook page activity check
+/// (comments, mentions, likes) polled once a minute via the Graph API
+/// when the admin saves a page token.
 class AdminAlerts {
   static final _plugin = FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
@@ -31,23 +29,12 @@ class AdminAlerts {
   }
 
   static Future<void> start(SharedPreferences prefs) async {
-    if (!BasitAdminBackend.isConfigured) return;
     await _ensureInit();
-    await _prime();
-    _listenRealtime();
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) => _prime());
     FacebookAlerts.start(prefs);
   }
 
   static Future<void> stop() async {
-    _pollTimer?.cancel();
-    _pollTimer = null;
     FacebookAlerts.stop();
-    try {
-      await _channel?.unsubscribe();
-    } catch (_) {}
-    _channel = null;
   }
 
   static Future<void> notify(
@@ -76,135 +63,6 @@ class AdminAlerts {
     } catch (_) {}
   }
 
-  static Timer? _pollTimer;
-  static RealtimeChannel? _channel;
-  static bool _primed = false;
-  static String? _lastMessageId;
-  static String? _lastOrderId;
-  static String? _lastJobId;
-
-  /// Records the current newest rows without alerting, so the admin is only
-  /// notified about messages and orders that arrive from now on.
-  static Future<void> _prime() async {
-    if (!BasitAdminBackend.hasStaffSession) return;
-    try {
-      final messages = await BasitAdminBackend.client
-          .from('chat_messages')
-          .select('id, sender')
-          .order('created_at', ascending: false)
-          .limit(1);
-      if (messages.isNotEmpty) {
-        final row = messages.first as Map;
-        final id = (row['id'] ?? '').toString();
-        final fromCustomer = row['sender']?.toString() == 'customer';
-        if (_primed && fromCustomer && id != _lastMessageId) {
-          await notify(
-            'رسالة جديدة من عميل',
-            'في رسالة جديدة في تبويب الرسائل — افتح التطبيق للرد عليها.',
-            channelId: 'admin_messages',
-            channelName: 'رسايل العملاء',
-            id: 1,
-          );
-        }
-        _lastMessageId = id;
-      }
-      final jobs = await BasitAdminBackend.client
-          .from('job_applications')
-          .select('id')
-          .order('created_at', ascending: false)
-          .limit(1);
-      if (jobs.isNotEmpty) {
-        final id = ((jobs.first as Map)['id'] ?? '').toString();
-        if (_primed && id != _lastJobId) {
-          await notify(
-            'طلب عمل جديد',
-            'حد قدم في «اعمل معنا» — شوف تفاصيله في تبويب الوظائف.',
-            channelId: 'admin_jobs',
-            channelName: 'طلبات العمل',
-            id: 3,
-          );
-        }
-        _lastJobId = id;
-      }
-      final orders = await BasitAdminBackend.client
-          .from('orders')
-          .select('id')
-          .order('created_at', ascending: false)
-          .limit(1);
-      if (orders.isNotEmpty) {
-        final id = ((orders.first as Map)['id'] ?? '').toString();
-        if (_primed && id != _lastOrderId) {
-          await notify(
-            'طلب جديد',
-            'في طلب جديد في تبويب الطلبات — افتح التطبيق لتأكيده.',
-            channelId: 'admin_orders',
-            channelName: 'الطلبات الجديدة',
-            id: 2,
-          );
-        }
-        _lastOrderId = id;
-      }
-      _primed = true;
-    } catch (_) {
-      // Offline: try again on the next poll.
-    }
-  }
-
-  static void _listenRealtime() {
-    if (_channel != null) return;
-    try {
-      _channel = BasitAdminBackend.client
-          .channel('admin-alerts')
-          .onPostgresChanges(
-            event: PostgresChangeEvent.insert,
-            schema: 'public',
-            table: 'chat_messages',
-            callback: (payload) {
-              final record = payload.newRecord;
-              if (record['sender']?.toString() != 'customer') return;
-              notify(
-                'رسالة جديدة من عميل',
-                'في رسالة جديدة في تبويب الرسائل — افتح التطبيق للرد عليها.',
-                channelId: 'admin_messages',
-                channelName: 'رسايل العملاء',
-                id: 1,
-              );
-            },
-          )
-          .onPostgresChanges(
-            event: PostgresChangeEvent.insert,
-            schema: 'public',
-            table: 'orders',
-            callback: (payload) {
-              notify(
-                'طلب جديد',
-                'في طلب جديد في تبويب الطلبات — افتح التطبيق لتأكيده.',
-                channelId: 'admin_orders',
-                channelName: 'الطلبات الجديدة',
-                id: 2,
-              );
-            },
-          )
-          .onPostgresChanges(
-            event: PostgresChangeEvent.insert,
-            schema: 'public',
-            table: 'job_applications',
-            callback: (payload) {
-              notify(
-                'طلب عمل جديد',
-                'حد قدم في «اعمل معنا» — شوف تفاصيله في تبويب الوظائف.',
-                channelId: 'admin_jobs',
-                channelName: 'طلبات العمل',
-                id: 3,
-              );
-            },
-          )
-          .subscribe();
-    } catch (_) {
-      // Realtime unavailable: the poll above still alerts.
-    }
-  }
-}
 
 /// Polls the Facebook Graph API for new page notifications using the page
 /// token saved from the Facebook tab.

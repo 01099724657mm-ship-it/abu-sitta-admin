@@ -2821,25 +2821,14 @@ class _OrdersPageState extends State<OrdersPage> {
         };
       }
       // Alert on orders that arrived while the page is open.
+      // System notifications are delivered by Firebase push (server
+      // trigger); this only drives the in-page snackbar.
       final fresh = <Map<String, dynamic>>[];
       for (final o in rows) {
         final id = o['id']?.toString() ?? '';
         if (id.isEmpty) continue;
         if (_loadedOnce && !_knownIds.contains(id)) fresh.add(o);
         _knownIds.add(id);
-      }
-      for (final o in fresh) {
-        final name = (o['customer_name']?.toString() ?? '').isNotEmpty
-            ? o['customer_name'].toString()
-            : _customerNameFor(o['customer_id']?.toString() ?? '');
-        final total = o['total'] ?? o['total_amount'] ?? 0;
-        await AdminAlerts.notify(
-          'طلب جديد من ${name.isEmpty ? 'عميل' : name}',
-          'إجمالي $total ج.م — افتح تبويب الطلبات لقبوله.',
-          channelId: 'admin_orders',
-          channelName: 'الطلبات الجديدة',
-          id: DateTime.now().millisecondsSinceEpoch % 100000,
-        );
       }
       if (!mounted) return;
       setState(() {
